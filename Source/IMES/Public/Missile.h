@@ -1,0 +1,87 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Missile.generated.h"
+
+USTRUCT(BlueprintType)
+struct FMissileState
+{
+	GENERATED_BODY()
+
+	FVector Position = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	FVector BodyVelocity = FVector::ZeroVector;
+
+	double Altitude = 0.0;
+	double Airspeed = 0.0;
+	double AngleOfAttack = 0.0;
+
+	double Roll = 0.0;
+	double Pitch = 0.0;
+	double Yaw = 0.0;
+
+	double RollRate = 0.0;
+	double PitchRate = 0.0;
+	double YawRate = 0.0;
+
+	double QuatA = 0.0;
+	double QuatB = 0.0;
+	double QuatC = 0.0;
+	double QuatD = 1.0;
+
+	double Dcm[3][3]
+	{
+		1.0, 0.0, 0.0,
+		0.0, 1.0, 0.0,
+		0.0, 0.0, 1.0
+	};
+};
+
+UCLASS()
+class IMES_API AMissile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AMissile();
+
+protected:
+	virtual void BeginPlay() override;
+
+public:
+	virtual void Tick(float DeltaTime) override;
+
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
+	double LiftCoefficient = 4.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
+	double DragCoefficient = 0.35;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics",
+		meta = (DisplayName = "Reference Area (m²)"))
+	double WingArea = 0.132;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion",
+		meta = (Units = "kg", ClampMin = "1.0"))
+	double Mass = 530.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion", meta = (Units = "N"))
+	double Thrust = 120000.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion", meta = (Units = "s", ClampMin = "0.0"))
+	double BurnTime = 11.5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Launch", meta = (Units = "m/s"))
+	double InitialLaunchSpeed = 30.0;
+
+private:
+	static constexpr double FixedTimeStep = 1.0 / 100.0;
+	double TimeAccumulator = 0.0;
+
+	FMissileState State;
+
+	void Initialize6DOF(const double InitialSpeed, const double RollDeg, const double PitchDeg, const double YawDeg);
+	void Step6DOF(double SimulationTime);
+};
