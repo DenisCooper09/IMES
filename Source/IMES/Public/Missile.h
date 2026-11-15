@@ -6,6 +6,13 @@
 
 class UGuidanceLaw;
 
+struct FAttitude
+{
+	double Roll;
+	double Pitch;
+	double Yaw;
+};
+
 USTRUCT(BlueprintType)
 struct FMissileState
 {
@@ -48,6 +55,9 @@ struct FMissileState
 		0.0, 1.0, 0.0,
 		0.0, 0.0, 1.0
 	};
+	
+	FVector BodyToEarth(const FVector& Body) const;
+	FVector EarthToBody(const FVector& Earth) const;
 };
 
 UCLASS()
@@ -164,4 +174,11 @@ private:
 
 	void Initialize6DOF(const double RollDeg, const double PitchDeg, const double YawDeg);
 	void Step6DOF(double SimulationTime);
+
+	void    UpdateGuidance(double DeltaTime);
+	void    ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude& OutAngularAcceleration);
+	void    IntegrateAttitude(const FAttitude& AngularAcceleration, double DeltaTime);
+	FVector IntegrateTranslation(const FVector& EarthAcceleration, double DeltaTime);
+	void    UpdatePropulsion(double DeltaTime);
+	void    CheckProximityFuze(const FVector& PrevPosition);
 };
