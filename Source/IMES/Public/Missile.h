@@ -55,7 +55,7 @@ struct FMissileState
 		0.0, 1.0, 0.0,
 		0.0, 0.0, 1.0
 	};
-	
+
 	FVector BodyToEarth(const FVector& Body) const;
 	FVector EarthToBody(const FVector& Earth) const;
 };

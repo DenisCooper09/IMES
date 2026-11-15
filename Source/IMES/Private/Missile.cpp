@@ -51,10 +51,12 @@ void AMissile::Tick(const float DeltaTime)
 		TimeAccumulator -= FixedTimeStep;
 	}
 
+	const FVector RenderPosition = State.Position + State.Velocity * TimeAccumulator;
+
 	const FVector UnrealLocation(
-		State.Position.X * 100.0,
-		State.Position.Y * 100.0,
-		-State.Position.Z * 100.0
+		RenderPosition.X * 100.0,
+		RenderPosition.Y * 100.0,
+		-RenderPosition.Z * 100.0
 	);
 
 	const FRotator UnrealRotation(
