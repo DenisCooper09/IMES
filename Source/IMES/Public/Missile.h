@@ -13,6 +13,9 @@ struct FMissileState
 	FVector Velocity = FVector::ZeroVector;
 	FVector BodyVelocity = FVector::ZeroVector;
 
+	double Mass = 0.0;
+	bool bBurned = false;
+
 	double Altitude = 0.0;
 	double Airspeed = 0.0;
 	double AngleOfAttack = 0.0;
@@ -24,6 +27,10 @@ struct FMissileState
 	double RollRate = 0.0;
 	double PitchRate = 0.0;
 	double YawRate = 0.0;
+
+	double DeltaRoll = 0.0;
+	double DeltaPitch = 0.0;
+	double DeltaYaw = 0.0;
 
 	double QuatA = 0.0;
 	double QuatB = 0.0;
@@ -61,11 +68,58 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics",
 		meta = (DisplayName = "Reference Area (m²)"))
-	double WingArea = 0.132;
+	double ReferenceArea = 0.132;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics",
+		meta = (Units = "m", ClampMin = "0.01"))
+	double ReferenceLength = 0.41;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
+	double Ixx = 19.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
+	double Iyy = 2100.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
+	double Izz = 2100.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double CmAlpha = -2.5; // Negative = nose pitches into wind (stable)
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double CnAlphaYaw = 2.5; // Positive = nose yaws into sideslip (stable)
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double CmQ = -15.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double CnR = -15.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double ClP = -2.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double ClAlphaPitch = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
+	double ClAlphaYaw = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Control")
+	double ClDelta = 1.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Control")
+	double CmDelta = -3.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Control")
+	double CnDelta = -3.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion",
 		meta = (Units = "kg", ClampMin = "1.0"))
-	double Mass = 530.0;
+	double DryMass = 530.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion",
+		meta = (Units = "kg", ClampMin = "0.0"))
+	double PropellantMass = 370.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion", meta = (Units = "N"))
 	double Thrust = 120000.0;
