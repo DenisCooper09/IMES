@@ -14,7 +14,7 @@ class IMES_API UPurePursuitGuidance : public UGuidanceLaw
 
 public:
 	virtual FGuidanceCommand ComputeGuidance(
-		const FMissileState& Missile,
+		const FMissileState& MissileState,
 		const FVector&       TargetPosition,
 		const FVector&       TargetVelocity,
 		double               MaxDeflectionRad,

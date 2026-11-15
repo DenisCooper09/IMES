@@ -208,6 +208,54 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 		StandardGravity;
 	State.TotalGForce = FeltBodyAcceleration.Size() / StandardGravity;
 
+	if (State.LateralGForce > PeakLateralGForce)
+	{
+		PeakLateralGForce = State.LateralGForce;
+	}
+
+	if (State.LateralGForce > StructuralFailureGForce)
+	{
+		const FString FailMsg = FString::Printf(
+			TEXT("MISSILE DESTROYED: Structural Overload (%.1f G > %.1f G limit)!"),
+			State.LateralGForce, StructuralFailureGForce
+		);
+		UE_LOG(LogTemp, Error, TEXT("%s"), *FailMsg);
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Red, FailMsg);
+		}
+		return;
+	}
+
+	const double SafeDynamicCoeff = LiftCoefficient * DynamicPressure * ReferenceArea;
+	if (SafeDynamicCoeff > UE_DOUBLE_SMALL_NUMBER)
+	{
+		const double MaxSafeAlpha  = (MaxGForce * State.Mass * StandardGravity) / SafeDynamicCoeff;
+		const double SoftThreshold = MaxSafeAlpha * 0.80;
+		const double TotalAlpha    = FMath::Sqrt(FMath::Square(AlphaPitch) + FMath::Square(AlphaYaw));
+
+		if (TotalAlpha > SoftThreshold)
+		{
+			const double     MaxDeflectionRad = FMath::DegreesToRadians(MaxFinDeflectionDeg);
+			constexpr double UnloadGain       = 12.0;
+			constexpr double RateBrake        = 1.5;
+
+			// Scale both axes down together based on total combined AoA
+			const double ScaleRatio     = SoftThreshold / TotalAlpha;
+			const double PitchErrorOver = AlphaPitch - (AlphaPitch * ScaleRatio);
+			const double YawErrorOver   = AlphaYaw - (AlphaYaw * ScaleRatio);
+
+			State.DeltaPitch = FMath::Clamp(
+				(UnloadGain * PitchErrorOver) + (RateBrake * State.PitchRate),
+				-MaxDeflectionRad, MaxDeflectionRad
+			);
+			State.DeltaYaw = FMath::Clamp(
+				(UnloadGain * YawErrorOver) + (RateBrake * State.YawRate),
+				-MaxDeflectionRad, MaxDeflectionRad
+			);
+		}
+	}
+
 	const FVector EarthGravity(0.0, 0.0, GravityAcceleration);
 	const FVector BodyAcceleration = FeltBodyAcceleration + State.EarthToBody(EarthGravity);
 
@@ -374,7 +422,7 @@ void AMissile::CheckProximityFuze(const FVector& PrevPosition)
 	{
 		const FString HitMsg = FString::Printf(
 			TEXT("TARGET INTERCEPTED! Miss Distance: %.2f m | Peak Lateral G: %.1f G"),
-			MinimumMissDistance, State.LateralGForce
+			MinimumMissDistance, PeakLateralGForce
 		);
 
 		UE_LOG(LogTemp, Warning, TEXT("%s"), *HitMsg);

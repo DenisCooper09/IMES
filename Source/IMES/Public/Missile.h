@@ -93,7 +93,10 @@ protected:
 	double ReferenceLength = 0.41;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Limits", meta = (Units = "g", ClampMin = "1.0"))
-	double MaxGForce = 30.0;
+	double MaxGForce = 20.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Limits", meta = (Units = "g", ClampMin = "1.0"))
+	double StructuralFailureGForce = 25.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
 	double Ixx = 19.0;
@@ -165,6 +168,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Missile|Telemetry")
 	double MinimumMissDistance = -1.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Missile|Telemetry")
+	double PeakLateralGForce = 0.0;
 
 private:
 	static constexpr double FixedTimeStep   = 1.0 / 100.0;
