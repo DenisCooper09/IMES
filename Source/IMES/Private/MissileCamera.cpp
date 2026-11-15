@@ -14,6 +14,11 @@ void AMissileCamera::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (TargetActor)
+	{
+		AddTickPrerequisiteActor(TargetActor);
+	}
+
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
 	{
 		PC->SetViewTargetWithBlend(this, 0.0f);

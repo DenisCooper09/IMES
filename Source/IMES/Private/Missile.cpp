@@ -111,24 +111,38 @@ void AMissile::Step6DOF(const double SimulationTime)
 	const double DynamicPressure = 0.5 * FStandardAtmosphere::GetAirDensity(State.Altitude) * FMath::Square(
 		State.Airspeed);
 
-	const double EffectiveCl = LiftCoefficient * State.AngleOfAttack;
+	double AlphaPitch = 0.0;
+	double AlphaYaw = 0.0;
+	if (FMath::Abs(State.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
+	{
+		AlphaPitch = FMath::Atan2(State.BodyVelocity.Z, State.BodyVelocity.X);
+		AlphaYaw = FMath::Atan2(State.BodyVelocity.Y, State.BodyVelocity.X);
+	}
+
+	const double EffectiveCl = LiftCoefficient * AlphaPitch;
+	const double EffectiveCy = SideForceCoefficient * AlphaYaw;
+
 	const double Lift = EffectiveCl * DynamicPressure * ReferenceArea;
 	const double Drag = DragCoefficient * DynamicPressure * ReferenceArea;
+	const double SideForce = EffectiveCy * DynamicPressure * ReferenceArea;
 
 	const double LiftAcceleration = Lift / State.Mass;
 	const double DragAcceleration = Drag / State.Mass;
+	const double SideForceAcceleration = SideForce / State.Mass;
 	const double ThrustAcceleration = (State.bBurned ? 0.0 : Thrust) / State.Mass;
 
 	const FVector BodyAcceleration = FVector(
 		ThrustAcceleration
-		+ LiftAcceleration * FMath::Sin(State.AngleOfAttack)
-		- DragAcceleration * FMath::Cos(State.AngleOfAttack)
+		+ LiftAcceleration * FMath::Sin(AlphaPitch)
+		- DragAcceleration * FMath::Cos(AlphaPitch) * FMath::Cos(AlphaYaw)
 		+ State.Dcm[2][0] * GravityAcceleration,
 
-		State.Dcm[2][1] * GravityAcceleration,
+		-SideForceAcceleration
+		- DragAcceleration * FMath::Sin(AlphaYaw)
+		+ State.Dcm[2][1] * GravityAcceleration,
 
-		-LiftAcceleration * FMath::Cos(State.AngleOfAttack)
-		- DragAcceleration * FMath::Sin(State.AngleOfAttack)
+		-LiftAcceleration * FMath::Cos(AlphaPitch)
+		- DragAcceleration * FMath::Sin(AlphaPitch)
 		+ State.Dcm[2][2] * GravityAcceleration
 	);
 
@@ -140,14 +154,6 @@ void AMissile::Step6DOF(const double SimulationTime)
 		State.Dcm[2][0] * BodyAcceleration.X + State.Dcm[2][1] * BodyAcceleration.Y + State.Dcm[2][2] * BodyAcceleration
 		.Z
 	);
-
-	double AlphaPitch = 0.0;
-	double AlphaYaw = 0.0;
-	if (FMath::Abs(State.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
-	{
-		AlphaPitch = FMath::Atan2(State.BodyVelocity.Z, State.BodyVelocity.X);
-		AlphaYaw = FMath::Atan2(State.BodyVelocity.Y, State.BodyVelocity.X);
-	}
 
 	const double SafeAirspeed = FMath::Max(State.Airspeed, 1.0);
 	const double RateScale = ReferenceLength / (2.0 * SafeAirspeed);

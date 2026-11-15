@@ -66,6 +66,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
 	double DragCoefficient = 0.35;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
+	double SideForceCoefficient = 4.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics",
 		meta = (DisplayName = "Reference Area (m²)"))
 	double ReferenceArea = 0.132;
