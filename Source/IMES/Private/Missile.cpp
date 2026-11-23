@@ -2,6 +2,7 @@
 
 #include "GuidanceLaw.h"
 #include "StandardAtmosphere.h"
+#include "UISubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 FVector FMissileState::BodyToEarth(const FVector& Body) const
@@ -24,7 +25,8 @@ FVector FMissileState::EarthToBody(const FVector& Earth) const
 
 AMissile::AMissile()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick          = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 }
 
 void AMissile::BeginPlay()
@@ -37,6 +39,14 @@ void AMissile::BeginPlay()
 
 	const FRotator StartRotation = GetActorRotation();
 	Initialize6DOF(StartRotation.Roll, StartRotation.Pitch, StartRotation.Yaw);
+
+	if (const UWorld* World = GetWorld())
+	{
+		if (UUISubsystem* UI = World->GetSubsystem<UUISubsystem>())
+		{
+			UI->SetMissile(this);
+		}
+	}
 }
 
 void AMissile::Tick(const float DeltaTime)
@@ -433,5 +443,6 @@ void AMissile::CheckProximityFuze(const FVector& PrevPosition)
 		}
 
 		SetActorTickEnabled(false);
+		TargetActor->SetActorTickEnabled(false);
 	}
 }

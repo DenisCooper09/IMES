@@ -28,7 +28,7 @@ protected:
 public:
 	virtual void Tick(float DeltaTime) override;
 
-protected:
+public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target|Flight", meta = (Units = "m/s", ClampMin = "0.0"))
 	double Speed = 250.0;
 

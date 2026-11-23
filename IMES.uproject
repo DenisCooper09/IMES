@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "{441E4D44-4D6E-76D9-B6FE-80BED43544E2}",
+	"EngineAssociation": "5.8",
 	"Category": "",
 	"Description": "",
 	"Modules": [
@@ -28,6 +28,10 @@
 		},
 		{
 			"Name": "GeoReferencing",
+			"Enabled": true
+		},
+		{
+			"Name": "SlateIM",
 			"Enabled": true
 		}
 	]
