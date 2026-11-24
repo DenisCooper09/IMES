@@ -7,20 +7,12 @@
 
 FVector FMissileState::BodyToEarth(const FVector& Body) const
 {
-	return FVector(
-		Dcm[0][0] * Body.X + Dcm[0][1] * Body.Y + Dcm[0][2] * Body.Z,
-		Dcm[1][0] * Body.X + Dcm[1][1] * Body.Y + Dcm[1][2] * Body.Z,
-		Dcm[2][0] * Body.X + Dcm[2][1] * Body.Y + Dcm[2][2] * Body.Z
-	);
+	return Dcm * Body;
 }
 
 FVector FMissileState::EarthToBody(const FVector& Earth) const
 {
-	return FVector(
-		Dcm[0][0] * Earth.X + Dcm[1][0] * Earth.Y + Dcm[2][0] * Earth.Z,
-		Dcm[0][1] * Earth.X + Dcm[1][1] * Earth.Y + Dcm[2][1] * Earth.Z,
-		Dcm[0][2] * Earth.X + Dcm[1][2] * Earth.Y + Dcm[2][2] * Earth.Z
-	);
+	return Dcm.GetTransposed() * Earth;
 }
 
 AMissile::AMissile()
@@ -111,22 +103,7 @@ void AMissile::Initialize6DOF(const double RollDeg, const double PitchDeg, const
 	State.QuatC = Cr * Cp * Sy - Sr * Sp * Cy;
 	State.QuatD = Cr * Cp * Cy + Sr * Sp * Sy;
 
-	const double Aa = State.QuatA * State.QuatA, Bb = State.QuatB * State.QuatB;
-	const double Cc = State.QuatC * State.QuatC, Dd = State.QuatD * State.QuatD;
-	const double Ab = State.QuatA * State.QuatB, Ac = State.QuatA * State.QuatC, Ad = State.QuatA * State.QuatD;
-	const double Bc = State.QuatB * State.QuatC, Bd = State.QuatB * State.QuatD, Cd = State.QuatC * State.QuatD;
-
-	State.Dcm[0][0] = Aa - Bb - Cc + Dd;
-	State.Dcm[0][1] = 2.0 * (Ab - Cd);
-	State.Dcm[0][2] = 2.0 * (Ac + Bd);
-
-	State.Dcm[1][0] = 2.0 * (Ab + Cd);
-	State.Dcm[1][1] = -Aa + Bb - Cc + Dd;
-	State.Dcm[1][2] = 2.0 * (Bc - Ad);
-
-	State.Dcm[2][0] = 2.0 * (Ac - Bd);
-	State.Dcm[2][1] = 2.0 * (Bc + Ad);
-	State.Dcm[2][2] = -Aa - Bb + Cc + Dd;
+	State.Dcm = FMatrix3X3::FromQuaternion(State.QuatA, State.QuatB, State.QuatC, State.QuatD);
 
 	State.Airspeed      = InitialLaunchSpeed;
 	State.AngleOfAttack = 0.0;
@@ -354,26 +331,11 @@ void AMissile::IntegrateAttitude(const FAttitude& AngularAcceleration, const dou
 		State.QuatD = QuatD / QuatNorm;
 	}
 
-	const double Aa = State.QuatA * State.QuatA, Bb = State.QuatB * State.QuatB;
-	const double Cc = State.QuatC * State.QuatC, Dd = State.QuatD * State.QuatD;
-	const double Ab = State.QuatA * State.QuatB, Ac = State.QuatA * State.QuatC, Ad = State.QuatA * State.QuatD;
-	const double Bc = State.QuatB * State.QuatC, Bd = State.QuatB * State.QuatD, Cd = State.QuatC * State.QuatD;
+	State.Dcm = FMatrix3X3::FromQuaternion(State.QuatA, State.QuatB, State.QuatC, State.QuatD);
 
-	State.Dcm[0][0] = Aa - Bb - Cc + Dd;
-	State.Dcm[0][1] = 2.0 * (Ab - Cd);
-	State.Dcm[0][2] = 2.0 * (Ac + Bd);
-
-	State.Dcm[1][0] = 2.0 * (Ab + Cd);
-	State.Dcm[1][1] = -Aa + Bb - Cc + Dd;
-	State.Dcm[1][2] = 2.0 * (Bc - Ad);
-
-	State.Dcm[2][0] = 2.0 * (Ac - Bd);
-	State.Dcm[2][1] = 2.0 * (Bc + Ad);
-	State.Dcm[2][2] = -Aa - Bb + Cc + Dd;
-
-	State.Roll  = FMath::Atan2(State.Dcm[2][1], State.Dcm[2][2]);
-	State.Pitch = FMath::Asin(-FMath::Clamp(State.Dcm[2][0], -1.0, 1.0));
-	State.Yaw   = FMath::Atan2(State.Dcm[1][0], State.Dcm[0][0]);
+	State.Roll  = FMath::Atan2(State.Dcm(2, 1), State.Dcm(2, 2));
+	State.Pitch = FMath::Asin(-FMath::Clamp(State.Dcm(2, 0), -1.0, 1.0));
+	State.Yaw   = FMath::Atan2(State.Dcm(1, 0), State.Dcm(0, 0));
 }
 
 FVector AMissile::IntegrateTranslation(const FVector& EarthAcceleration, const double DeltaTime)

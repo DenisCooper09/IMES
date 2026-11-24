@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GuidanceLaw.h"
 #include "MissileAutopilot.h"
+#include "MissileMath.h"
 #include "Missile.generated.h"
 
 struct FAttitude
@@ -52,12 +53,7 @@ struct FMissileState
 	double QuatC = 0.0;
 	double QuatD = 1.0;
 
-	double Dcm[3][3]
-	{
-		1.0, 0.0, 0.0,
-		0.0, 1.0, 0.0,
-		0.0, 0.0, 1.0
-	};
+	FMatrix3X3 Dcm = FMatrix3X3::Identity();
 
 	FVector BodyToEarth(const FVector& Body) const;
 	FVector EarthToBody(const FVector& Earth) const;

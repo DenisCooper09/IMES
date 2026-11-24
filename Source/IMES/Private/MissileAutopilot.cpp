@@ -58,7 +58,7 @@ FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile&
 	);
 
 	// --- Step 3: Yaw Channel (Siouris Ch. 5 Three-Loop Autopilot) ---
-	const double YBeta  = (DynamicPressure * S * Missile.SideForceCoefficient) / Mass;
+	const double YBeta  = (DynamicPressure * S * Missile.SideForceCoefficient) / Mass;	
 	const double NBeta  = -(DynamicPressure * S * d * Missile.CnAlphaYaw) / Missile.Izz;
 	const double Nr     = (DynamicPressure * S * FMath::Square(d) * Missile.CnR) / (2.0 * Speed * Missile.Izz);
 	const double NDelta = (DynamicPressure * S * d * Missile.CnDelta) / Missile.Izz;
@@ -72,7 +72,7 @@ FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile&
 	// --- Step 4: Roll Hold Channel (Keeps Wings Level) ---
 	const double LDelta      = FMath::Max((DynamicPressure * S * d * Missile.ClDelta) / Missile.Ixx, 1.0);
 	const double Lp          = (DynamicPressure * S * FMath::Square(d) * Missile.ClP) / (2.0 * Speed * Missile.Ixx);
-	const double RollError   = -State.Dcm[2][1];
+	const double RollError   = -State.Dcm(2, 1);
 	const double RollAccCmd  = (100.0 * RollError) - ((2.0 * Zeta * 10.0 + Lp) * State.RollRate);
 	const double ClampedRoll = FMath::Clamp(RollAccCmd / LDelta, -MaxDefl, MaxDefl);
 
