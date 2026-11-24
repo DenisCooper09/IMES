@@ -27,6 +27,8 @@ AMissile::AMissile()
 {
 	PrimaryActorTick.bCanEverTick          = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	Autopilot = CreateDefaultSubobject<UMissileAutopilot>(TEXT("DefaultAutopilot"));
 }
 
 void AMissile::BeginPlay()
@@ -39,6 +41,12 @@ void AMissile::BeginPlay()
 
 	const FRotator StartRotation = GetActorRotation();
 	Initialize6DOF(StartRotation.Roll, StartRotation.Pitch, StartRotation.Yaw);
+
+	if (!Autopilot)
+	{
+		Autopilot = NewObject<UMissileAutopilot>(this);
+	}
+	Autopilot->Reset();
 
 	if (const UWorld* World = GetWorld())
 	{
@@ -127,18 +135,19 @@ void AMissile::Initialize6DOF(const double RollDeg, const double PitchDeg, const
 	State.Velocity = State.BodyToEarth(State.BodyVelocity);
 }
 
-void AMissile::Step6DOF(const double SimulationTime)
+void AMissile::Step6DOF(const double DeltaTime)
 {
-	UpdateGuidance(SimulationTime);
+	UpdateGuidance(DeltaTime);
+	UpdateAutopilot(DeltaTime);
 
 	FVector   EarthAcceleration;
 	FAttitude AngularAcceleration;
 	ComputeForcesAndMoments(EarthAcceleration, AngularAcceleration);
 
-	IntegrateAttitude(AngularAcceleration, SimulationTime);
-	const FVector PrevPosition = IntegrateTranslation(EarthAcceleration, SimulationTime);
+	IntegrateAttitude(AngularAcceleration, DeltaTime);
+	const FVector PrevPosition = IntegrateTranslation(EarthAcceleration, DeltaTime);
 
-	UpdatePropulsion(SimulationTime);
+	UpdatePropulsion(DeltaTime);
 
 	CheckProximityFuze(PrevPosition);
 }
@@ -160,19 +169,34 @@ void AMissile::UpdateGuidance(const double DeltaTime)
 	const FVector TargetUnrealVel = TargetActor->GetVelocity() / 100.0;
 	const FVector TargetVelocity  = FVector(TargetUnrealVel.X, TargetUnrealVel.Y, -TargetUnrealVel.Z);
 
-	const double MaxDeflectionRad = FMath::DegreesToRadians(MaxFinDeflectionDeg);
-
-	const auto [DeltaRoll, DeltaPitch, DeltaYaw] = GuidanceLaw->ComputeGuidance(
+	State.GuidanceCommand = GuidanceLaw->ComputeGuidance(
 		State,
 		TargetPosition,
 		TargetVelocity,
-		MaxDeflectionRad,
+		DeltaTime
+	);
+}
+
+void AMissile::UpdateAutopilot(const double DeltaTime)
+{
+	if (!Autopilot)
+	{
+		State.DeltaRoll  = 0.0;
+		State.DeltaPitch = 0.0;
+		State.DeltaYaw   = 0.0;
+		return;
+	}
+
+	const auto [Roll, Pitch, Yaw] = Autopilot->ComputeDeflections(
+		*this,
+		State,
+		State.GuidanceCommand,
 		DeltaTime
 	);
 
-	State.DeltaRoll  = DeltaRoll;
-	State.DeltaPitch = DeltaPitch;
-	State.DeltaYaw   = DeltaYaw;
+	State.DeltaRoll  = Roll;
+	State.DeltaPitch = Pitch;
+	State.DeltaYaw   = Yaw;
 }
 
 void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude& OutAngularAcceleration)
@@ -201,7 +225,7 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 	const double SideForceAcceleration = SideForce / State.Mass;
 	const double ThrustAcceleration    = (State.bBurned ? 0.0 : Thrust) / State.Mass;
 
-	const FVector FeltBodyAcceleration(
+	State.FeltBodyAcceleration = FVector(
 		ThrustAcceleration
 		+ LiftAcceleration * FMath::Sin(AlphaPitch)
 		- DragAcceleration * FMath::Cos(AlphaPitch) * FMath::Cos(AlphaYaw),
@@ -214,9 +238,10 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 	);
 
 	constexpr double StandardGravity = 9.80665;
-	State.LateralGForce = FMath::Sqrt(FMath::Square(FeltBodyAcceleration.Y) + FMath::Square(FeltBodyAcceleration.Z)) /
+	State.LateralGForce              = FMath::Sqrt(
+			FMath::Square(State.FeltBodyAcceleration.Y) + FMath::Square(State.FeltBodyAcceleration.Z)) /
 		StandardGravity;
-	State.TotalGForce = FeltBodyAcceleration.Size() / StandardGravity;
+	State.TotalGForce = State.FeltBodyAcceleration.Size() / StandardGravity;
 
 	if (State.LateralGForce > PeakLateralGForce)
 	{
@@ -237,37 +262,8 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 		return;
 	}
 
-	const double SafeDynamicCoeff = LiftCoefficient * DynamicPressure * ReferenceArea;
-	if (SafeDynamicCoeff > UE_DOUBLE_SMALL_NUMBER)
-	{
-		const double MaxSafeAlpha  = (MaxGForce * State.Mass * StandardGravity) / SafeDynamicCoeff;
-		const double SoftThreshold = MaxSafeAlpha * 0.80;
-		const double TotalAlpha    = FMath::Sqrt(FMath::Square(AlphaPitch) + FMath::Square(AlphaYaw));
-
-		if (TotalAlpha > SoftThreshold)
-		{
-			const double     MaxDeflectionRad = FMath::DegreesToRadians(MaxFinDeflectionDeg);
-			constexpr double UnloadGain       = 12.0;
-			constexpr double RateBrake        = 1.5;
-
-			// Scale both axes down together based on total combined AoA
-			const double ScaleRatio     = SoftThreshold / TotalAlpha;
-			const double PitchErrorOver = AlphaPitch - (AlphaPitch * ScaleRatio);
-			const double YawErrorOver   = AlphaYaw - (AlphaYaw * ScaleRatio);
-
-			State.DeltaPitch = FMath::Clamp(
-				(UnloadGain * PitchErrorOver) + (RateBrake * State.PitchRate),
-				-MaxDeflectionRad, MaxDeflectionRad
-			);
-			State.DeltaYaw = FMath::Clamp(
-				(UnloadGain * YawErrorOver) + (RateBrake * State.YawRate),
-				-MaxDeflectionRad, MaxDeflectionRad
-			);
-		}
-	}
-
 	const FVector EarthGravity(0.0, 0.0, GravityAcceleration);
-	const FVector BodyAcceleration = FeltBodyAcceleration + State.EarthToBody(EarthGravity);
+	const FVector BodyAcceleration = State.FeltBodyAcceleration + State.EarthToBody(EarthGravity);
 
 	OutEarthAcceleration = State.BodyToEarth(BodyAcceleration);
 

@@ -17,7 +17,6 @@ public:
 		const FMissileState& MissileState,
 		const FVector&       TargetPosition,
 		const FVector&       TargetVelocity,
-		double               MaxDeflectionRad,
 		double               DeltaTime
 	) const override;
 

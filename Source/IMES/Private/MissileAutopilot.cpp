@@ -1,0 +1,115 @@
+#include "MissileAutopilot.h"
+#include "Missile.h"
+#include "StandardAtmosphere.h"
+#include "PhysicsEngine/PhysicsSettings.h"
+
+void UMissileAutopilot::Reset()
+{
+	PitchIntegral = 0.0;
+	YawIntegral   = 0.0;
+	PitchActuator = 0.0;
+	YawActuator   = 0.0;
+	RollActuator  = 0.0;
+}
+
+FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile& Missile, const FMissileState& State,
+                                                                 const FGuidanceCommand& Command, double DeltaTime)
+{
+	const double AirDensity      = FStandardAtmosphere::GetAirDensity(State.Altitude);
+	const double DynamicPressure = 0.5 * AirDensity * FMath::Square(State.Airspeed);
+
+	// Wait until airspeed builds enough dynamic pressure for fin control
+	if (DynamicPressure < 350.0)
+	{
+		return {};
+	}
+
+	// --- Step 1: Gravity Compensation & Structural G-Limit ---
+	FVector      CmdEarth = Command.AccelerationEarth;
+	const double Gravity  = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
+	CmdEarth.Z            -= Gravity; // NED Z is Down, so subtract gravity to lift up
+
+	FVector CmdBody = State.EarthToBody(CmdEarth);
+
+	const double MaxAccel   = Missile.MaxGForce * 9.80665;
+	const double LateralMag = FMath::Sqrt(FMath::Square(CmdBody.Y) + FMath::Square(CmdBody.Z));
+	if (LateralMag > MaxAccel)
+	{
+		CmdBody.Y *= MaxAccel / LateralMag;
+		CmdBody.Z *= MaxAccel / LateralMag;
+	}
+
+	const double Speed   = FMath::Max(State.Airspeed, 40.0);
+	const double Mass    = FMath::Max(State.Mass, 1.0);
+	const double S       = Missile.ReferenceArea;
+	const double d       = Missile.ReferenceLength;
+	const double MaxDefl = FMath::DegreesToRadians(Missile.MaxFinDeflectionDeg);
+
+	// --- Step 2: Pitch Channel (Siouris Ch. 5 Three-Loop Autopilot) ---
+	const double ZAlpha = (DynamicPressure * S * Missile.LiftCoefficient) / Mass;
+	const double MAlpha = (DynamicPressure * S * d * Missile.CmAlpha) / Missile.Iyy;
+	const double Mq     = (DynamicPressure * S * FMath::Square(d) * Missile.CmQ) / (2.0 * Speed * Missile.Iyy);
+	const double MDelta = (DynamicPressure * S * d * Missile.CmDelta) / Missile.Iyy;
+
+	const double PitchDeflection = SolveThreeLoopAxis(
+		-CmdBody.Z, -State.FeltBodyAcceleration.Z, State.PitchRate,
+		ZAlpha, MAlpha, Mq, MDelta,
+		Speed, MaxDefl, PitchIntegral, PitchActuator, DeltaTime
+	);
+
+	// --- Step 3: Yaw Channel (Siouris Ch. 5 Three-Loop Autopilot) ---
+	const double YBeta  = (DynamicPressure * S * Missile.SideForceCoefficient) / Mass;
+	const double NBeta  = -(DynamicPressure * S * d * Missile.CnAlphaYaw) / Missile.Izz;
+	const double Nr     = (DynamicPressure * S * FMath::Square(d) * Missile.CnR) / (2.0 * Speed * Missile.Izz);
+	const double NDelta = (DynamicPressure * S * d * Missile.CnDelta) / Missile.Izz;
+
+	const double YawDeflection = SolveThreeLoopAxis(
+		CmdBody.Y, State.FeltBodyAcceleration.Y, State.YawRate,
+		YBeta, NBeta, Nr, NDelta,
+		Speed, MaxDefl, YawIntegral, YawActuator, DeltaTime
+	);
+
+	// --- Step 4: Roll Hold Channel (Keeps Wings Level) ---
+	const double LDelta      = FMath::Max((DynamicPressure * S * d * Missile.ClDelta) / Missile.Ixx, 1.0);
+	const double Lp          = (DynamicPressure * S * FMath::Square(d) * Missile.ClP) / (2.0 * Speed * Missile.Ixx);
+	const double RollError   = -State.Dcm[2][1];
+	const double RollAccCmd  = (100.0 * RollError) - ((2.0 * Zeta * 10.0 + Lp) * State.RollRate);
+	const double ClampedRoll = FMath::Clamp(RollAccCmd / LDelta, -MaxDefl, MaxDefl);
+
+	RollActuator = FMath::FInterpTo(RollActuator, ClampedRoll, DeltaTime, ServoBandwidth);
+
+	return {.Roll = RollActuator, .Pitch = PitchDeflection, .Yaw = YawDeflection};
+}
+
+double UMissileAutopilot::SolveThreeLoopAxis(double CmdAccel, double          MeasuredAccel, double   AngularRate,
+                                             double NormalSlope, double       StabilityMoment, double DampingMoment,
+                                             double ControlMoment, double     Airspeed,
+                                             double MaxDeflectionRad, double& InOutIntegral, double& InOutActuator,
+                                             double DeltaTime) const
+{
+	// 1. Compute Siouris Three-Loop Gains (Kr, Ka, Ki)
+	const double SafeControl = FMath::Min(ControlMoment, -1.0);
+	const double Kr          = (2.0 * Zeta * OmegaN + DampingMoment - (NormalSlope / Airspeed)) / SafeControl;
+	const double Ka          = FMath::Max(FMath::Square(OmegaN) + StabilityMoment, 10.0)
+		/ FMath::Max(NormalSlope * SafeControl * Kr, 200.0);
+	const double Ki = OmegaI;
+
+	// 2. Outer Integral Loop (with anti-windup stop when fins hit 20 deg limit)
+	const double Error        = CmdAccel - MeasuredAccel;
+	const double Proportional = Kr * (Ka * Error - AngularRate);
+	const double CandidateCmd = InOutIntegral + Proportional;
+
+	const double TrimRate     = Kr * Ka * Ki * Error;
+	const bool   bUnsaturated = FMath::Abs(CandidateCmd) <= MaxDeflectionRad;
+	const bool   bUnwinding   = FMath::Sign(TrimRate) != FMath::Sign(InOutIntegral);
+
+	if (bUnsaturated || bUnwinding)
+	{
+		InOutIntegral = FMath::Clamp(InOutIntegral + TrimRate * DeltaTime, -MaxDeflectionRad, MaxDeflectionRad);
+	}
+
+	// 3. Siouris Control Law: delta = Kr * (Ka * (a_cmd + Ki * integral - a_meas) - rate)
+	const double ClampedCmd = FMath::Clamp(InOutIntegral + Proportional, -MaxDeflectionRad, MaxDeflectionRad);
+	InOutActuator           = FMath::FInterpTo(InOutActuator, ClampedCmd, DeltaTime, ServoBandwidth);
+	return InOutActuator;
+}

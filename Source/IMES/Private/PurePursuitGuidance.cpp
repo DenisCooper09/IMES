@@ -6,23 +6,24 @@ FGuidanceCommand UPurePursuitGuidance::ComputeGuidance(
 	const FMissileState& MissileState,
 	const FVector&       TargetPosition,
 	const FVector&,
-	const double MaxDeflectionRad,
 	const double) const
 {
 	FGuidanceCommand Command;
 
 	const FVector LosEarth = TargetPosition - MissileState.Position;
+	const double  Range    = LosEarth.Size();
 
-	const FVector LosBody = MissileState.EarthToBody(LosEarth);
+	if (Range < UE_DOUBLE_SMALL_NUMBER || MissileState.Airspeed < 1.0)
+	{
+		return Command;
+	}
 
-	const double PitchError = FMath::Atan2(-LosBody.Z, LosBody.X);
-	const double YawError   = FMath::Atan2(LosBody.Y, LosBody.X);
+	const FVector LosUnit           = LosEarth / Range;
+	const FVector VelocityUnit      = MissileState.Velocity.GetSafeNormal();
+	const FVector TurnAxis          = VelocityUnit ^ LosUnit;
+	const FVector DesiredOmegaEarth = TurnAxis * PursuitGain;
 
-	const double RawPitchCmd = (-PursuitGain * PitchError) + (RateDampingGain * MissileState.PitchRate);
-	const double RawYawCmd   = (-PursuitGain * YawError) + (RateDampingGain * MissileState.YawRate);
-
-	Command.DeltaPitch = FMath::Clamp(RawPitchCmd, -MaxDeflectionRad, MaxDeflectionRad);
-	Command.DeltaYaw   = FMath::Clamp(RawYawCmd, -MaxDeflectionRad, MaxDeflectionRad);
+	Command.AccelerationEarth = DesiredOmegaEarth ^ MissileState.Velocity;
 
 	return Command;
 }

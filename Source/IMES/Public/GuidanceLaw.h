@@ -11,9 +11,7 @@ struct FGuidanceCommand
 {
 	GENERATED_BODY()
 
-	double DeltaRoll = 0.0;
-	double DeltaPitch = 0.0;
-	double DeltaYaw = 0.0;
+	FVector AccelerationEarth = FVector::ZeroVector;
 };
 
 /**
@@ -28,9 +26,8 @@ public:
 	/** Computes the steering command for the current simulation step. */
 	virtual FGuidanceCommand ComputeGuidance(
 		const FMissileState& MissileState,
-		const FVector& TargetPosition,
-		const FVector& TargetVelocity,
-		double MaxDeflectionRad,
-		double DeltaTime
-	) const;
+		const FVector&       TargetPosition,
+		const FVector&       TargetVelocity,
+		double               DeltaTime
+	) const PURE_VIRTUAL(UGuidanceLaw::ComputeGuidance, return FGuidanceCommand();)
 };

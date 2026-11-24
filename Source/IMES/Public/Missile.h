@@ -2,9 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GuidanceLaw.h"
+#include "MissileAutopilot.h"
 #include "Missile.generated.h"
-
-class UGuidanceLaw;
 
 struct FAttitude
 {
@@ -18,9 +18,12 @@ struct FMissileState
 {
 	GENERATED_BODY()
 
-	FVector Position     = FVector::ZeroVector;
-	FVector Velocity     = FVector::ZeroVector;
-	FVector BodyVelocity = FVector::ZeroVector;
+	FVector Position             = FVector::ZeroVector;
+	FVector Velocity             = FVector::ZeroVector;
+	FVector BodyVelocity         = FVector::ZeroVector;
+	FVector FeltBodyAcceleration = FVector::ZeroVector;
+
+	FGuidanceCommand GuidanceCommand;
 
 	double LateralGForce = 0.0;
 	double TotalGForce   = 0.0;
@@ -74,7 +77,7 @@ protected:
 public:
 	virtual void Tick(float DeltaTime) override;
 
-protected:
+public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
 	double LiftCoefficient = 4.0;
 
@@ -140,6 +143,9 @@ protected:
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Guidance")
 	TObjectPtr<UGuidanceLaw> GuidanceLaw;
 
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Autopilot")
+	TObjectPtr<UMissileAutopilot> Autopilot;
+
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Missile|Guidance")
 	TObjectPtr<AActor> TargetActor;
 
@@ -179,9 +185,10 @@ private:
 	FMissileState State;
 
 	void Initialize6DOF(const double RollDeg, const double PitchDeg, const double YawDeg);
-	void Step6DOF(double SimulationTime);
+	void Step6DOF(double DeltaTime);
 
 	void    UpdateGuidance(double DeltaTime);
+	void    UpdateAutopilot(double DeltaTime);
 	void    ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude& OutAngularAcceleration);
 	void    IntegrateAttitude(const FAttitude& AngularAcceleration, double DeltaTime);
 	FVector IntegrateTranslation(const FVector& EarthAcceleration, double DeltaTime);
