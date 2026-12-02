@@ -4,7 +4,7 @@
 #include "UObject/Object.h"
 #include "MissileAutopilot.generated.h"
 
-class AMissile;
+class UMissileConfigData;
 struct FMissileState;
 struct FGuidanceCommand;
 
@@ -20,10 +20,10 @@ public:
 	void Reset();
 
 	FVector ComputeDeflections(
-		const AMissile&         Missile,
-		const FMissileState&    State,
-		const FGuidanceCommand& Command,
-		double                  DeltaTime
+		const UMissileConfigData& Config,
+		const FMissileState&      State,
+		const FGuidanceCommand&   Command,
+		double                    DeltaTime
 	);
 
 protected:

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GuidanceLaw.h"
 #include "MissileAutopilot.h"
+#include "MissileConfigData.h"
 #include "MissileMath.h"
 #include "Missile.generated.h"
 
@@ -117,100 +118,17 @@ protected:
 public:
 	virtual void Tick(float DeltaTime) override;
 
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
-	double LiftCoefficient = 4.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
-	double DragCoefficient = 0.35;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics")
-	double SideForceCoefficient = 4.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics",
-		meta = (DisplayName = "Reference Area (m²)"))
-	double ReferenceArea = 0.132;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Aerodynamics",
-		meta = (Units = "m", ClampMin = "0.01"))
-	double ReferenceLength = 0.41;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Limits", meta = (Units = "g", ClampMin = "1.0"))
-	double MaxGForce = 20.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Limits", meta = (Units = "g", ClampMin = "1.0"))
-	double StructuralFailureGForce = 25.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
-	double Ixx = 19.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
-	double Iyy = 2100.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Inertia", meta = (ClampMin = "0.1"))
-	double Izz = 2100.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double CmAlpha = -2.5; // Negative = nose pitches into wind (stable)
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double CnAlphaYaw = 2.5; // Positive = nose yaws into sideslip (stable)
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double CmQ = -15.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double CnR = -15.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double ClP = -2.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double ClAlphaPitch = 0.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Moments")
-	double ClAlphaYaw = 0.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Control")
-	double ClDelta = 1.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Control")
-	double CmDelta = -3.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Control")
-	double CnDelta = -3.0;
-
-	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Guidance")
-	TObjectPtr<UGuidanceLaw> GuidanceLaw;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Missile|Config")
+	TObjectPtr<const UMissileConfigData> Config;
 
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Autopilot")
 	TObjectPtr<UMissileAutopilot> Autopilot;
 
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Guidance")
+	TObjectPtr<UGuidanceLaw> GuidanceLaw;
+
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Missile|Guidance")
 	TObjectPtr<AActor> TargetActor;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Guidance", meta = (Units = "deg", ClampMin = "1.0"))
-	double MaxFinDeflectionDeg = 20.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Warhead", meta = (Units = "m", ClampMin = "0.5"))
-	double ProximityFuzeRadius = 15.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion",
-		meta = (Units = "kg", ClampMin = "1.0"))
-	double DryMass = 530.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion",
-		meta = (Units = "kg", ClampMin = "0.0"))
-	double PropellantMass = 370.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion", meta = (Units = "N"))
-	double Thrust = 120000.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Propulsion", meta = (Units = "s", ClampMin = "0.0"))
-	double BurnTime = 11.5;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Launch", meta = (Units = "m/s"))
-	double InitialLaunchSpeed = 30.0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Missile|Telemetry")
 	double MinimumMissDistance = -1.0;
