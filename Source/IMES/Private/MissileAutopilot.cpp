@@ -12,11 +12,11 @@ void UMissileAutopilot::Reset()
 	RollActuator  = 0.0;
 }
 
-FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile& Missile, const FMissileState& State,
-                                                                 const FGuidanceCommand& Command, double DeltaTime)
+FVector UMissileAutopilot::ComputeDeflections(const AMissile&         Missile, const FMissileState& State,
+                                              const FGuidanceCommand& Command, double               DeltaTime)
 {
-	const double AirDensity      = FStandardAtmosphere::GetAirDensity(State.Altitude);
-	const double DynamicPressure = 0.5 * AirDensity * FMath::Square(State.Airspeed);
+	const double AirDensity      = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
+	const double DynamicPressure = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);
 
 	// Wait until airspeed builds enough dynamic pressure for fin control
 	if (DynamicPressure < 350.0)
@@ -29,7 +29,7 @@ FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile&
 	const double Gravity  = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
 	CmdEarth.Z            -= Gravity; // NED Z is Down, so subtract gravity to lift up
 
-	FVector CmdBody = State.EarthToBody(CmdEarth);
+	FVector CmdBody = State.Kinematics.EarthToBody(CmdEarth);
 
 	const double MaxAccel   = Missile.MaxGForce * 9.80665;
 	const double LateralMag = FMath::Sqrt(FMath::Square(CmdBody.Y) + FMath::Square(CmdBody.Z));
@@ -39,8 +39,8 @@ FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile&
 		CmdBody.Z *= MaxAccel / LateralMag;
 	}
 
-	const double Speed   = FMath::Max(State.Airspeed, 40.0);
-	const double Mass    = FMath::Max(State.Mass, 1.0);
+	const double Speed   = FMath::Max(State.Telemetry.Airspeed, 40.0);
+	const double Mass    = FMath::Max(State.Control.Mass, 1.0);
 	const double S       = Missile.ReferenceArea;
 	const double d       = Missile.ReferenceLength;
 	const double MaxDefl = FMath::DegreesToRadians(Missile.MaxFinDeflectionDeg);
@@ -52,19 +52,19 @@ FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile&
 	const double MDelta = (DynamicPressure * S * d * Missile.CmDelta) / Missile.Iyy;
 
 	const double PitchDeflection = SolveThreeLoopAxis(
-		-CmdBody.Z, -State.FeltBodyAcceleration.Z, State.PitchRate,
+		-CmdBody.Z, -State.Telemetry.FeltBodyAcceleration.Z, State.Kinematics.AngularVelocity.Y,
 		ZAlpha, MAlpha, Mq, MDelta,
 		Speed, MaxDefl, PitchIntegral, PitchActuator, DeltaTime
 	);
 
 	// --- Step 3: Yaw Channel (Siouris Ch. 5 Three-Loop Autopilot) ---
-	const double YBeta  = (DynamicPressure * S * Missile.SideForceCoefficient) / Mass;	
+	const double YBeta  = (DynamicPressure * S * Missile.SideForceCoefficient) / Mass;
 	const double NBeta  = -(DynamicPressure * S * d * Missile.CnAlphaYaw) / Missile.Izz;
 	const double Nr     = (DynamicPressure * S * FMath::Square(d) * Missile.CnR) / (2.0 * Speed * Missile.Izz);
 	const double NDelta = (DynamicPressure * S * d * Missile.CnDelta) / Missile.Izz;
 
 	const double YawDeflection = SolveThreeLoopAxis(
-		CmdBody.Y, State.FeltBodyAcceleration.Y, State.YawRate,
+		CmdBody.Y, State.Telemetry.FeltBodyAcceleration.Y, State.Kinematics.AngularVelocity.Z,
 		YBeta, NBeta, Nr, NDelta,
 		Speed, MaxDefl, YawIntegral, YawActuator, DeltaTime
 	);
@@ -72,13 +72,13 @@ FControlSurfaceDeflections UMissileAutopilot::ComputeDeflections(const AMissile&
 	// --- Step 4: Roll Hold Channel (Keeps Wings Level) ---
 	const double LDelta      = FMath::Max((DynamicPressure * S * d * Missile.ClDelta) / Missile.Ixx, 1.0);
 	const double Lp          = (DynamicPressure * S * FMath::Square(d) * Missile.ClP) / (2.0 * Speed * Missile.Ixx);
-	const double RollError   = -State.Dcm(2, 1);
-	const double RollAccCmd  = (100.0 * RollError) - ((2.0 * Zeta * 10.0 + Lp) * State.RollRate);
+	const double RollError   = -State.Kinematics.Dcm(2, 1);
+	const double RollAccCmd  = (100.0 * RollError) - ((2.0 * Zeta * 10.0 + Lp) * State.Kinematics.AngularVelocity.X);
 	const double ClampedRoll = FMath::Clamp(RollAccCmd / LDelta, -MaxDefl, MaxDefl);
 
 	RollActuator = FMath::FInterpTo(RollActuator, ClampedRoll, DeltaTime, ServoBandwidth);
 
-	return {.Roll = RollActuator, .Pitch = PitchDeflection, .Yaw = YawDeflection};
+	return {RollActuator, PitchDeflection, YawDeflection};
 }
 
 double UMissileAutopilot::SolveThreeLoopAxis(double CmdAccel, double          MeasuredAccel, double   AngularRate,

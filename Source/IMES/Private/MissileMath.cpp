@@ -44,23 +44,44 @@ FMatrix3X3 FMatrix3X3::GetTransposed() const
 	return Result;
 }
 
-FMatrix3X3 FMatrix3X3::FromQuaternion(const double A, const double B, const double C, const double D)
+void FQuaternion::Normalize()
+{
+	if (const double Scale = 1 / FMath::Sqrt(X * X + Y * Y + Z * Z + W * W); Scale > UE_DOUBLE_SMALL_NUMBER)
+	{
+		X *= Scale;
+		Y *= Scale;
+		Z *= Scale;
+		W *= Scale;
+	}
+}
+
+FMatrix3X3 FQuaternion::ToDcm() const
 {
 	FMatrix3X3 R;
 
-	const double Aa = A * A, Bb = B * B, Cc = C * C, Dd = D * D;
+	const double Xx = X * X, Yy = Y * Y, Zz = Z * Z, Ww = W * W;
 
-	R(0, 0) = Dd + Aa - Bb - Cc;
-	R(0, 1) = 2.0 * (A * B - C * D);
-	R(0, 2) = 2.0 * (A * C + B * D);
+	R(0, 0) = Ww + Xx - Yy - Zz;
+	R(0, 1) = 2.0 * (X * Y - Z * W);
+	R(0, 2) = 2.0 * (X * Z + Y * W);
 
-	R(1, 0) = 2.0 * (A * B + C * D);
-	R(1, 1) = Dd - Aa + Bb - Cc;
-	R(1, 2) = 2.0 * (B * C - A * D);
+	R(1, 0) = 2.0 * (X * Y + Z * W);
+	R(1, 1) = Ww - Xx + Yy - Zz;
+	R(1, 2) = 2.0 * (Y * Z - X * W);
 
-	R(2, 0) = 2.0 * (A * C - B * D);
-	R(2, 1) = 2.0 * (B * C + A * D);
-	R(2, 2) = Dd - Aa - Bb + Cc;
+	R(2, 0) = 2.0 * (X * Z - Y * W);
+	R(2, 1) = 2.0 * (Y * Z + X * W);
+	R(2, 2) = Ww - Xx - Yy + Zz;
 
 	return R;
+}
+
+FQuaternion FQuaternion::operator*(const FQuaternion& Other) const
+{
+	return FQuaternion(
+		W * Other.X + X * Other.W + Y * Other.Z - Z * Other.Y,
+		W * Other.Y - X * Other.Z + Y * Other.W + Z * Other.X,
+		W * Other.Z + X * Other.Y - Y * Other.X + Z * Other.W,
+		W * Other.W - X * Other.X - Y * Other.Y - Z * Other.Z
+	);
 }

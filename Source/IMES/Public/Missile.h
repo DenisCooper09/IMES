@@ -15,48 +15,92 @@ struct FAttitude
 };
 
 USTRUCT(BlueprintType)
+struct FMissileKinematics
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector Position = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector Velocity = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector AngularVelocity = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FQuaternion Orientation;
+
+	FMatrix3X3 Dcm;
+
+	FVector BodyToEarth(const FVector& Body) const;
+	FVector EarthToBody(const FVector& Earth) const;
+};
+
+USTRUCT(BlueprintType)
+struct FMissileTelemetry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector BodyVelocity = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector FeltBodyAcceleration = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector EulerAnglesRad = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double Altitude = 0.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double Airspeed = 0.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double AngleOfAttack = 0.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double SideslipAngle = 0.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double LateralGForce = 0.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double TotalGForce = 0.0;
+};
+
+USTRUCT(BlueprintType)
+struct FMissileControlState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FGuidanceCommand GuidanceCommand;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FVector FinDeflections = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double Mass = 0.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	bool bMotorBurned = false;
+};
+
+USTRUCT(BlueprintType)
 struct FMissileState
 {
 	GENERATED_BODY()
 
-	FVector Position             = FVector::ZeroVector;
-	FVector Velocity             = FVector::ZeroVector;
-	FVector BodyVelocity         = FVector::ZeroVector;
-	FVector FeltBodyAcceleration = FVector::ZeroVector;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FMissileKinematics Kinematics;
 
-	FGuidanceCommand GuidanceCommand;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FMissileTelemetry Telemetry;
 
-	double LateralGForce = 0.0;
-	double TotalGForce   = 0.0;
-
-	double Mass    = 0.0;
-	bool   bBurned = false;
-
-	double Altitude      = 0.0;
-	double Airspeed      = 0.0;
-	double AngleOfAttack = 0.0;
-
-	double Roll  = 0.0;
-	double Pitch = 0.0;
-	double Yaw   = 0.0;
-
-	double RollRate  = 0.0;
-	double PitchRate = 0.0;
-	double YawRate   = 0.0;
-
-	double DeltaRoll  = 0.0;
-	double DeltaPitch = 0.0;
-	double DeltaYaw   = 0.0;
-
-	double QuatA = 0.0;
-	double QuatB = 0.0;
-	double QuatC = 0.0;
-	double QuatD = 1.0;
-
-	FMatrix3X3 Dcm = FMatrix3X3::Identity();
-
-	FVector BodyToEarth(const FVector& Body) const;
-	FVector EarthToBody(const FVector& Earth) const;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FMissileControlState Control;
 };
 
 UCLASS()
@@ -185,8 +229,8 @@ private:
 
 	void    UpdateGuidance(double DeltaTime);
 	void    UpdateAutopilot(double DeltaTime);
-	void    ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude& OutAngularAcceleration);
-	void    IntegrateAttitude(const FAttitude& AngularAcceleration, double DeltaTime);
+	void    ComputeForcesAndMoments(FVector& OutEarthAcceleration, FVector& OutAngularAcceleration);
+	void    IntegrateAttitude(const FVector& AngularAcceleration, double DeltaTime);
 	FVector IntegrateTranslation(const FVector& EarthAcceleration, double DeltaTime);
 	void    UpdatePropulsion(double DeltaTime);
 	void    CheckProximityFuze(const FVector& PrevPosition);

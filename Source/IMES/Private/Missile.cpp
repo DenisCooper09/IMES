@@ -5,12 +5,12 @@
 #include "UISubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
-FVector FMissileState::BodyToEarth(const FVector& Body) const
+FVector FMissileKinematics::BodyToEarth(const FVector& Body) const
 {
 	return Dcm * Body;
 }
 
-FVector FMissileState::EarthToBody(const FVector& Earth) const
+FVector FMissileKinematics::EarthToBody(const FVector& Earth) const
 {
 	return Dcm.GetTransposed() * Earth;
 }
@@ -28,8 +28,8 @@ void AMissile::BeginPlay()
 	Super::BeginPlay();
 
 	const FVector StartLocationMeters = GetActorLocation() / 100.0;
-	State.Position                    = FVector(StartLocationMeters.X, StartLocationMeters.Y, -StartLocationMeters.Z);
-	State.Altitude                    = State.Position.Z;
+	State.Kinematics.Position         = FVector(StartLocationMeters.X, StartLocationMeters.Y, -StartLocationMeters.Z);
+	State.Telemetry.Altitude          = -StartLocationMeters.Z;
 
 	const FRotator StartRotation = GetActorRotation();
 	Initialize6DOF(StartRotation.Roll, StartRotation.Pitch, StartRotation.Yaw);
@@ -61,35 +61,24 @@ void AMissile::Tick(const float DeltaTime)
 		TimeAccumulator -= FixedTimeStep;
 	}
 
-	const FVector RenderPosition = State.Position + State.Velocity * TimeAccumulator;
+	FVector RenderPosition = State.Kinematics.Position + State.Kinematics.Velocity * TimeAccumulator;
+	RenderPosition.Z       *= -1;
 
-	const FVector UnrealLocation(
-		RenderPosition.X * 100.0,
-		RenderPosition.Y * 100.0,
-		-RenderPosition.Z * 100.0
-	);
-
-	const FRotator UnrealRotation(
-		FMath::RadiansToDegrees(State.Pitch),
-		FMath::RadiansToDegrees(State.Yaw),
-		FMath::RadiansToDegrees(State.Roll)
-	);
-
-	SetActorLocationAndRotation(UnrealLocation, UnrealRotation);
+	SetActorLocationAndRotation(RenderPosition * 100, static_cast<FQuat>(State.Kinematics.Orientation));
 }
 
 void AMissile::Initialize6DOF(const double RollDeg, const double PitchDeg, const double YawDeg)
 {
-	State.Mass    = DryMass + PropellantMass;
-	State.bBurned = PropellantMass <= 0.0 || BurnTime <= 0.0;
+	State.Control.Mass         = DryMass + PropellantMass;
+	State.Control.bMotorBurned = PropellantMass <= 0.0 || BurnTime <= 0.0;
 
-	State.Roll  = FMath::DegreesToRadians(RollDeg);
-	State.Pitch = FMath::DegreesToRadians(PitchDeg);
-	State.Yaw   = FMath::DegreesToRadians(YawDeg);
+	const double Roll  = FMath::DegreesToRadians(RollDeg);
+	const double Pitch = FMath::DegreesToRadians(PitchDeg);
+	const double Yaw   = FMath::DegreesToRadians(YawDeg);
 
-	const double HalfRoll  = State.Roll * 0.5;
-	const double HalfPitch = State.Pitch * 0.5;
-	const double HalfYaw   = State.Yaw * 0.5;
+	const double HalfRoll  = Roll * 0.5;
+	const double HalfPitch = Pitch * 0.5;
+	const double HalfYaw   = Yaw * 0.5;
 
 	const double Cr = FMath::Cos(HalfRoll);
 	const double Sr = FMath::Sin(HalfRoll);
@@ -98,18 +87,21 @@ void AMissile::Initialize6DOF(const double RollDeg, const double PitchDeg, const
 	const double Cy = FMath::Cos(HalfYaw);
 	const double Sy = FMath::Sin(HalfYaw);
 
-	State.QuatA = Sr * Cp * Cy - Cr * Sp * Sy;
-	State.QuatB = Cr * Sp * Cy + Sr * Cp * Sy;
-	State.QuatC = Cr * Cp * Sy - Sr * Sp * Cy;
-	State.QuatD = Cr * Cp * Cy + Sr * Sp * Sy;
+	State.Kinematics.Orientation = FQuaternion(
+		Sr * Cp * Cy - Cr * Sp * Sy,
+		Cr * Sp * Cy + Sr * Cp * Sy,
+		Cr * Cp * Sy - Sr * Sp * Cy,
+		Cr * Cp * Cy + Sr * Sp * Sy
+	);
 
-	State.Dcm = FMatrix3X3::FromQuaternion(State.QuatA, State.QuatB, State.QuatC, State.QuatD);
+	State.Kinematics.Dcm = State.Kinematics.Orientation.ToDcm();
 
-	State.Airspeed      = InitialLaunchSpeed;
-	State.AngleOfAttack = 0.0;
-	State.BodyVelocity  = FVector(InitialLaunchSpeed, 0.0, 0.0);
+	State.Telemetry.Airspeed      = InitialLaunchSpeed;
+	State.Telemetry.AngleOfAttack = 0.0;
+	State.Telemetry.SideslipAngle = 0.0;
+	State.Telemetry.BodyVelocity  = FVector(InitialLaunchSpeed, 0.0, 0.0);
 
-	State.Velocity = State.BodyToEarth(State.BodyVelocity);
+	State.Kinematics.Velocity = State.Kinematics.BodyToEarth(State.Telemetry.BodyVelocity);
 }
 
 void AMissile::Step6DOF(const double DeltaTime)
@@ -117,8 +109,7 @@ void AMissile::Step6DOF(const double DeltaTime)
 	UpdateGuidance(DeltaTime);
 	UpdateAutopilot(DeltaTime);
 
-	FVector   EarthAcceleration;
-	FAttitude AngularAcceleration;
+	FVector EarthAcceleration, AngularAcceleration;
 	ComputeForcesAndMoments(EarthAcceleration, AngularAcceleration);
 
 	IntegrateAttitude(AngularAcceleration, DeltaTime);
@@ -133,10 +124,7 @@ void AMissile::UpdateGuidance(const double DeltaTime)
 {
 	if (!GuidanceLaw || !TargetActor)
 	{
-		State.DeltaRoll  = 0.0;
-		State.DeltaPitch = 0.0;
-		State.DeltaYaw   = 0.0;
-
+		State.Control.GuidanceCommand = FGuidanceCommand();
 		return;
 	}
 
@@ -146,7 +134,7 @@ void AMissile::UpdateGuidance(const double DeltaTime)
 	const FVector TargetUnrealVel = TargetActor->GetVelocity() / 100.0;
 	const FVector TargetVelocity  = FVector(TargetUnrealVel.X, TargetUnrealVel.Y, -TargetUnrealVel.Z);
 
-	State.GuidanceCommand = GuidanceLaw->ComputeGuidance(
+	State.Control.GuidanceCommand = GuidanceLaw->ComputeGuidance(
 		State,
 		TargetPosition,
 		TargetVelocity,
@@ -158,37 +146,26 @@ void AMissile::UpdateAutopilot(const double DeltaTime)
 {
 	if (!Autopilot)
 	{
-		State.DeltaRoll  = 0.0;
-		State.DeltaPitch = 0.0;
-		State.DeltaYaw   = 0.0;
+		State.Control.FinDeflections = FVector::ZeroVector;
 		return;
 	}
 
-	const auto [Roll, Pitch, Yaw] = Autopilot->ComputeDeflections(
+	State.Control.FinDeflections = Autopilot->ComputeDeflections(
 		*this,
 		State,
-		State.GuidanceCommand,
+		State.Control.GuidanceCommand,
 		DeltaTime
 	);
-
-	State.DeltaRoll  = Roll;
-	State.DeltaPitch = Pitch;
-	State.DeltaYaw   = Yaw;
 }
 
-void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude& OutAngularAcceleration)
+void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FVector& OutAngularAcceleration)
 {
 	const double GravityAcceleration = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
-	const double AirDensity          = FStandardAtmosphere::GetAirDensity(State.Altitude);
-	const double DynamicPressure     = 0.5 * AirDensity * FMath::Square(State.Airspeed);
+	const double AirDensity          = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
+	const double DynamicPressure     = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);
 
-	double AlphaPitch = 0.0;
-	double AlphaYaw   = 0.0;
-	if (FMath::Abs(State.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
-	{
-		AlphaPitch = FMath::Atan2(State.BodyVelocity.Z, State.BodyVelocity.X);
-		AlphaYaw   = FMath::Atan2(State.BodyVelocity.Y, State.BodyVelocity.X);
-	}
+	const double AlphaPitch = State.Telemetry.AngleOfAttack;
+	const double AlphaYaw   = State.Telemetry.SideslipAngle;
 
 	const double EffectiveCl = LiftCoefficient * AlphaPitch;
 	const double EffectiveCy = SideForceCoefficient * AlphaYaw;
@@ -197,12 +174,12 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 	const double Drag      = DragCoefficient * DynamicPressure * ReferenceArea;
 	const double SideForce = EffectiveCy * DynamicPressure * ReferenceArea;
 
-	const double LiftAcceleration      = Lift / State.Mass;
-	const double DragAcceleration      = Drag / State.Mass;
-	const double SideForceAcceleration = SideForce / State.Mass;
-	const double ThrustAcceleration    = (State.bBurned ? 0.0 : Thrust) / State.Mass;
+	const double LiftAcceleration      = Lift / State.Control.Mass;
+	const double DragAcceleration      = Drag / State.Control.Mass;
+	const double SideForceAcceleration = SideForce / State.Control.Mass;
+	const double ThrustAcceleration    = (State.Control.bMotorBurned ? 0.0 : Thrust) / State.Control.Mass;
 
-	State.FeltBodyAcceleration = FVector(
+	State.Telemetry.FeltBodyAcceleration = FVector(
 		ThrustAcceleration
 		+ LiftAcceleration * FMath::Sin(AlphaPitch)
 		- DragAcceleration * FMath::Cos(AlphaPitch) * FMath::Cos(AlphaYaw),
@@ -215,21 +192,21 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 	);
 
 	constexpr double StandardGravity = 9.80665;
-	State.LateralGForce              = FMath::Sqrt(
-			FMath::Square(State.FeltBodyAcceleration.Y) + FMath::Square(State.FeltBodyAcceleration.Z)) /
-		StandardGravity;
-	State.TotalGForce = State.FeltBodyAcceleration.Size() / StandardGravity;
+	State.Telemetry.LateralGForce    = FMath::Sqrt(
+		FMath::Square(State.Telemetry.FeltBodyAcceleration.Y) + FMath::Square(State.Telemetry.FeltBodyAcceleration.Z)
+	) / StandardGravity;
+	State.Telemetry.TotalGForce = State.Telemetry.FeltBodyAcceleration.Size() / StandardGravity;
 
-	if (State.LateralGForce > PeakLateralGForce)
+	if (State.Telemetry.LateralGForce > PeakLateralGForce)
 	{
-		PeakLateralGForce = State.LateralGForce;
+		PeakLateralGForce = State.Telemetry.LateralGForce;
 	}
 
-	if (State.LateralGForce > StructuralFailureGForce)
+	if (State.Telemetry.LateralGForce > StructuralFailureGForce)
 	{
 		const FString FailMsg = FString::Printf(
 			TEXT("MISSILE DESTROYED: Structural Overload (%.1f G > %.1f G limit)!"),
-			State.LateralGForce, StructuralFailureGForce
+			State.Telemetry.LateralGForce, StructuralFailureGForce
 		);
 		UE_LOG(LogTemp, Error, TEXT("%s"), *FailMsg);
 		if (GEngine)
@@ -240,132 +217,119 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FAttitude&
 	}
 
 	const FVector EarthGravity(0.0, 0.0, GravityAcceleration);
-	const FVector BodyAcceleration = State.FeltBodyAcceleration + State.EarthToBody(EarthGravity);
+	const FVector BodyAcceleration = State.Telemetry.FeltBodyAcceleration + State.Kinematics.EarthToBody(EarthGravity);
 
-	OutEarthAcceleration = State.BodyToEarth(BodyAcceleration);
+	OutEarthAcceleration = State.Kinematics.BodyToEarth(BodyAcceleration);
 
-	const double SafeAirspeed = FMath::Max(State.Airspeed, 1.0);
+	const double SafeAirspeed = FMath::Max(State.Telemetry.Airspeed, 1.0);
 	const double RateScale    = ReferenceLength / (2.0 * SafeAirspeed);
 
+	// State.Kinematics.AngularVelocity: X = RollRate (p), Y = PitchRate (q), Z = YawRate (r)
+	// State.Control.FinDeflections: X = DeltaRoll, Y = DeltaPitch, Z = DeltaYaw
 	const double TotalCl =
 		ClAlphaPitch * AlphaPitch
 		+ ClAlphaYaw * AlphaYaw
-		+ ClDelta * State.DeltaRoll
-		+ ClP * State.RollRate * RateScale;
+		+ ClDelta * State.Control.FinDeflections.X
+		+ ClP * State.Kinematics.AngularVelocity.X * RateScale;
 
 	const double TotalCm =
 		CmAlpha * AlphaPitch
-		+ CmDelta * State.DeltaPitch
-		+ CmQ * State.PitchRate * RateScale;
+		+ CmDelta * State.Control.FinDeflections.Y
+		+ CmQ * State.Kinematics.AngularVelocity.Y * RateScale;
 
 	const double TotalCn =
 		CnAlphaYaw * AlphaYaw
-		+ CnDelta * State.DeltaYaw
-		+ CnR * State.YawRate * RateScale;
+		+ CnDelta * State.Control.FinDeflections.Z
+		+ CnR * State.Kinematics.AngularVelocity.Z * RateScale;
 
 	const double MomentFactor = DynamicPressure * ReferenceArea * ReferenceLength;
 
-	const double RollAcceleration =
-		MomentFactor / Ixx
-		* TotalCl + State.PitchRate * State.YawRate * ((Iyy - Izz) / Ixx);
-
-	const double PitchAcceleration
-		= MomentFactor / Iyy
-		* TotalCm + State.RollRate * State.YawRate * ((Izz - Ixx) / Iyy);
-
-	const double YawAcceleration =
-		MomentFactor / Izz
-		* TotalCn + State.RollRate * State.PitchRate * ((Ixx - Iyy) / Izz);
-
-	OutAngularAcceleration = FAttitude(RollAcceleration, PitchAcceleration, YawAcceleration);
+	OutAngularAcceleration = FVector(
+		(MomentFactor / Ixx) * TotalCl + State.Kinematics.AngularVelocity.Y * State.Kinematics.AngularVelocity.Z * ((Iyy
+			- Izz) / Ixx),
+		(MomentFactor / Iyy) * TotalCm + State.Kinematics.AngularVelocity.X * State.Kinematics.AngularVelocity.Z * ((Izz
+			- Ixx) / Iyy),
+		(MomentFactor / Izz) * TotalCn + State.Kinematics.AngularVelocity.X * State.Kinematics.AngularVelocity.Y * ((Ixx
+			- Iyy) / Izz)
+	);
 }
 
-void AMissile::IntegrateAttitude(const FAttitude& AngularAcceleration, const double DeltaTime)
+void AMissile::IntegrateAttitude(const FVector& AngularAcceleration, const double DeltaTime)
 {
-	State.RollRate  += AngularAcceleration.Roll * DeltaTime;
-	State.PitchRate += AngularAcceleration.Pitch * DeltaTime;
-	State.YawRate   += AngularAcceleration.Yaw * DeltaTime;
+	State.Kinematics.AngularVelocity += AngularAcceleration * DeltaTime;
 
-	const double PitchDelta = State.PitchRate * DeltaTime;
-	const double RollDelta  = State.RollRate * DeltaTime;
-	const double YawDelta   = State.YawRate * DeltaTime;
-
-	const double DeltaAngleSquare = FMath::Square(PitchDelta) + FMath::Square(RollDelta) + FMath::Square(YawDelta);
+	const FVector DeltaAngle       = State.Kinematics.AngularVelocity * DeltaTime;
+	const double  DeltaAngleSquare = DeltaAngle.SizeSquared();
 
 	const double Cn = 1.0 - DeltaAngleSquare / 8.0 + FMath::Square(DeltaAngleSquare) / 384.0;
 	const double Sn = 0.5 - DeltaAngleSquare / 48.0;
 
-	const double QuatA =
-		State.QuatA * Cn
-		+ State.QuatB * Sn * YawDelta
-		- State.QuatC * Sn * PitchDelta
-		+ State.QuatD * Sn * RollDelta;
+	const FQuaternion& Q = State.Kinematics.Orientation;
 
-	const double QuatB =
-		-State.QuatA * Sn * YawDelta
-		+ State.QuatB * Cn
-		+ State.QuatC * Sn * RollDelta
-		+ State.QuatD * Sn * PitchDelta;
+	FQuaternion NextOrientation(
+		Q.X * Cn
+		+ Q.Y * Sn * DeltaAngle.Z
+		- Q.Z * Sn * DeltaAngle.Y
+		+ Q.W * Sn * DeltaAngle.X,
 
-	const double QuatC =
-		State.QuatA * Sn * PitchDelta
-		- State.QuatB * Sn * RollDelta
-		+ State.QuatC * Cn
-		+ State.QuatD * Sn * YawDelta;
+		-Q.X * Sn * DeltaAngle.Z
+		+ Q.Y * Cn
+		+ Q.Z * Sn * DeltaAngle.X
+		+ Q.W * Sn * DeltaAngle.Y,
 
-	const double QuatD =
-		-State.QuatA * Sn * RollDelta
-		- State.QuatB * Sn * PitchDelta
-		- State.QuatC * Sn * YawDelta
-		+ State.QuatD * Cn;
+		Q.X * Sn * DeltaAngle.Y
+		- Q.Y * Sn * DeltaAngle.X
+		+ Q.Z * Cn
+		+ Q.W * Sn * DeltaAngle.Z,
 
-	const double QuatNorm = FMath::Sqrt(
-		FMath::Square(QuatA) + FMath::Square(QuatB) + FMath::Square(QuatC) + FMath::Square(QuatD)
+		-Q.X * Sn * DeltaAngle.X
+		- Q.Y * Sn * DeltaAngle.Y
+		- Q.Z * Sn * DeltaAngle.Z
+		+ Q.W * Cn
 	);
 
-	if (QuatNorm > UE_DOUBLE_SMALL_NUMBER)
-	{
-		State.QuatA = QuatA / QuatNorm;
-		State.QuatB = QuatB / QuatNorm;
-		State.QuatC = QuatC / QuatNorm;
-		State.QuatD = QuatD / QuatNorm;
-	}
+	NextOrientation.Normalize();
 
-	State.Dcm = FMatrix3X3::FromQuaternion(State.QuatA, State.QuatB, State.QuatC, State.QuatD);
-
-	State.Roll  = FMath::Atan2(State.Dcm(2, 1), State.Dcm(2, 2));
-	State.Pitch = FMath::Asin(-FMath::Clamp(State.Dcm(2, 0), -1.0, 1.0));
-	State.Yaw   = FMath::Atan2(State.Dcm(1, 0), State.Dcm(0, 0));
+	State.Kinematics.Orientation = NextOrientation;
+	State.Kinematics.Dcm         = State.Kinematics.Orientation.ToDcm();
 }
 
 FVector AMissile::IntegrateTranslation(const FVector& EarthAcceleration, const double DeltaTime)
 {
-	const FVector PrevPosition = State.Position;
+	const FVector PrevPosition = State.Kinematics.Position;
 
-	State.Velocity += EarthAcceleration * DeltaTime;
-	State.Position += State.Velocity * DeltaTime;
-	State.Altitude = -State.Position.Z;
+	State.Kinematics.Velocity += EarthAcceleration * DeltaTime;
+	State.Kinematics.Position += State.Kinematics.Velocity * DeltaTime;
 
-	State.BodyVelocity  = State.EarthToBody(State.Velocity);
-	State.Airspeed      = State.BodyVelocity.Size();
-	State.AngleOfAttack = FMath::Abs(State.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER
-		                      ? FMath::Atan2(State.BodyVelocity.Z, State.BodyVelocity.X)
-		                      : 0.0;
+	State.Telemetry.Altitude     = -State.Kinematics.Position.Z;
+	State.Telemetry.BodyVelocity = State.Kinematics.EarthToBody(State.Kinematics.Velocity);
+	State.Telemetry.Airspeed     = State.Telemetry.BodyVelocity.Size();
+
+	if (FMath::Abs(State.Telemetry.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
+	{
+		State.Telemetry.AngleOfAttack = FMath::Atan2(State.Telemetry.BodyVelocity.Z, State.Telemetry.BodyVelocity.X);
+		State.Telemetry.SideslipAngle = FMath::Atan2(State.Telemetry.BodyVelocity.Y, State.Telemetry.BodyVelocity.X);
+	}
+	else
+	{
+		State.Telemetry.AngleOfAttack = 0.0;
+		State.Telemetry.SideslipAngle = 0.0;
+	}
 
 	return PrevPosition;
 }
 
 void AMissile::UpdatePropulsion(const double DeltaTime)
 {
-	if (!State.bBurned && State.Mass > DryMass)
+	if (!State.Control.bMotorBurned && State.Control.Mass > DryMass)
 	{
 		const double MassFlowRate = BurnTime > UE_DOUBLE_SMALL_NUMBER ? PropellantMass / BurnTime : 0.0;
-		State.Mass                -= MassFlowRate * DeltaTime;
+		State.Control.Mass        -= MassFlowRate * DeltaTime;
 
-		if (State.Mass <= DryMass)
+		if (State.Control.Mass <= DryMass)
 		{
-			State.Mass    = DryMass;
-			State.bBurned = true;
+			State.Control.Mass         = DryMass;
+			State.Control.bMotorBurned = true;
 		}
 	}
 }
@@ -380,7 +344,8 @@ void AMissile::CheckProximityFuze(const FVector& PrevPosition)
 	const FVector TargetUnrealPos = TargetActor->GetActorLocation() / 100.0;
 	const FVector TargetPosition  = FVector(TargetUnrealPos.X, TargetUnrealPos.Y, -TargetUnrealPos.Z);
 
-	const double SegmentMissDistance = FMath::PointDistToSegment(TargetPosition, PrevPosition, State.Position);
+	const double SegmentMissDistance = FMath::PointDistToSegment(TargetPosition, PrevPosition,
+	                                                             State.Kinematics.Position);
 	if (MinimumMissDistance < 0.0 || SegmentMissDistance < MinimumMissDistance)
 	{
 		MinimumMissDistance = SegmentMissDistance;

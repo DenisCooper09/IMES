@@ -10,8 +10,6 @@ struct FMatrix3X3
 
 	FMatrix3X3() = default;
 
-	static FMatrix3X3 Identity() { return FMatrix3X3(); }
-
 	double& operator()(const int32 Row, const int32 Col);
 
 	double operator()(const int32 Row, const int32 Col) const;
@@ -22,12 +20,35 @@ struct FMatrix3X3
 
 	FMatrix3X3 GetTransposed() const;
 
-	static FMatrix3X3 FromQuaternion(const double A, const double B, const double C, const double D);
-
 private:
 	double M[3 * 3] = {
 		1.0, 0.0, 0.0,
 		0.0, 1.0, 0.0,
 		0.0, 0.0, 1.0
 	};
+};
+
+USTRUCT(BlueprintType)
+struct FQuaternion
+{
+	GENERATED_BODY()
+
+	double X = 0.0;
+	double Y = 0.0;
+	double Z = 0.0;
+	double W = 1.0;
+
+	FQuaternion() = default;
+
+	FQuaternion(const double X, const double Y, const double Z, const double W) : X(X), Y(Y), Z(Z), W(W)
+	{
+	}
+
+	explicit operator FQuat() const { return FQuat(X, -Y, Z, W); }
+
+	void Normalize();
+
+	FMatrix3X3 ToDcm() const;
+
+	FQuaternion operator*(const FQuaternion& Other) const;
 };

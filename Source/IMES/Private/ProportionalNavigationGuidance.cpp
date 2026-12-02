@@ -10,7 +10,7 @@ FGuidanceCommand UProportionalNavigationGuidance::ComputeGuidance(
 {
 	FGuidanceCommand Command;
 
-	const FVector RelativePosition = TargetPosition - MissileState.Position;
+	const FVector RelativePosition = TargetPosition - MissileState.Kinematics.Position;
 	const double  RangeSquared     = RelativePosition.SizeSquared();
 
 	if (RangeSquared < UE_DOUBLE_SMALL_NUMBER)
@@ -21,9 +21,9 @@ FGuidanceCommand UProportionalNavigationGuidance::ComputeGuidance(
 	const double  Range   = FMath::Sqrt(RangeSquared);
 	const FVector LosUnit = RelativePosition / Range;
 
-	const FVector RelativeVelocity         = TargetVelocity - MissileState.Velocity;
+	const FVector RelativeVelocity         = TargetVelocity - MissileState.Kinematics.Velocity;
 	const double  ClosingVelocity          = -FVector::DotProduct(RelativePosition, RelativeVelocity) / Range;
-	const double  EffectiveClosingVelocity = FMath::Max(ClosingVelocity, FMath::Max(MissileState.Airspeed, 100.0));
+	const double  EffectiveClosingVelocity = FMath::Max(ClosingVelocity, FMath::Max(MissileState.Telemetry.Airspeed, 100.0));
 
 	const FVector LosRate     = (RelativePosition ^ RelativeVelocity) / RangeSquared;
 	Command.AccelerationEarth = NavigationConstant * EffectiveClosingVelocity * (LosRate ^ LosUnit);

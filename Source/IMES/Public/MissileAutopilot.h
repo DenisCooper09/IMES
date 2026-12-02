@@ -8,16 +8,6 @@ class AMissile;
 struct FMissileState;
 struct FGuidanceCommand;
 
-USTRUCT(BlueprintType)
-struct FControlSurfaceDeflections
-{
-	GENERATED_BODY()
-
-	double Roll  = 0.0;
-	double Pitch = 0.0;
-	double Yaw   = 0.0;
-};
-
 /**
  * Three-loop lateral acceleration autopilot.
  */
@@ -29,7 +19,7 @@ class IMES_API UMissileAutopilot : public UObject
 public:
 	void Reset();
 
-	FControlSurfaceDeflections ComputeDeflections(
+	FVector ComputeDeflections(
 		const AMissile&         Missile,
 		const FMissileState&    State,
 		const FGuidanceCommand& Command,
