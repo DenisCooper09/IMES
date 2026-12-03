@@ -6,6 +6,9 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "UISubsystem.generated.h"
 
+class SWidget;
+class UGameViewportClient;
+
 UCLASS()
 class IMES_API UUISubsystem : public UWorldSubsystem
 {
@@ -21,8 +24,19 @@ public:
 private:
 	void OnSlatePreTick(float DeltaTime);
 
-	bool                            bShowHUD = true;
+	void BuildHUD(UGameViewportClient* Viewport, AMissile* M);
+	void RemoveHUD();
+
+	TSharedPtr<SWidget>                 HUDWidget;
+	TWeakObjectPtr<UGameViewportClient> HUDViewport;
+	TWeakObjectPtr<AMissile>            BuiltForMissile;
+
+	bool bShowHUD           = true;
+	bool bShowMissileConfig = false;
+
 	TArray<double>                  TelemetryHistory;
 	TWeakObjectPtr<AMissile>        Missile;
 	TWeakObjectPtr<ATargetAircraft> Target;
+
+	TSet<FName> CollapsedSections;
 };

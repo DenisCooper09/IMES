@@ -1,8 +1,23 @@
 #include "UISubsystem.h"
-#include "SlateIM.h"
-#include "Framework/Application/SlateApplication.h"
+#include "SimDetailsPanel.h"
+
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Input/SButton.h"
+
+namespace
+{
+	constexpr float PanelWidth      = 440.f;
+	constexpr float ScrollBottomGap = 120.f;
+}
 
 void UUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -20,102 +35,161 @@ void UUISubsystem::Deinitialize()
 	{
 		FSlateApplication::Get().OnPreTick().RemoveAll(this);
 	}
+	RemoveHUD();
 
 	Super::Deinitialize();
 }
 
+// Only (re)builds when the missile or viewport changes. Nothing is rebuilt per frame.
 void UUISubsystem::OnSlatePreTick(const float DeltaTime)
 {
-	const UWorld*        World        = GetWorld();
-	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UWorld*        World = GetWorld();
+	const UGameInstance* GI    = World ? World->GetGameInstance() : nullptr;
+	UGameViewportClient* VC    = GI ? GI->GetGameViewportClient() : nullptr;
+	AMissile*            M     = Missile.Get();
 
-	if (!GameInstance || !GameInstance->GetGameViewportClient())
+	if (!VC || !M)
+	{
+		RemoveHUD();
+		return;
+	}
+
+	if (HUDWidget.IsValid() && BuiltForMissile.Get() == M && HUDViewport.Get() == VC)
 	{
 		return;
 	}
 
-	if (SlateIM::BeginViewportRoot(TEXT("SimViewportHUD"), GameInstance->GetGameViewportClient()))
+	RemoveHUD();
+	BuildHUD(VC, M);
+}
+
+void UUISubsystem::RemoveHUD()
+{
+	if (HUDWidget.IsValid())
 	{
-		SlateIM::HAlign(HAlign_Left);
-		SlateIM::VAlign(VAlign_Top);
-		SlateIM::BeginBorder(TEXT("ToolPanel.GroupBorder"));
+		if (UGameViewportClient* VC = HUDViewport.Get())
 		{
-			if (SlateIM::Button(bShowHUD ? TEXT("<< Collapse") : TEXT(">> Simulation Settings")))
-			{
-				bShowHUD = !bShowHUD;
-			}
-
-			if (bShowHUD)
-			{
-				if (SlateIM::Button(TEXT("Launch")))
-				{
-					if (ATargetAircraft* T = Target.Get())
-					{
-						T->SetActorTickEnabled(true);
-						if (AMissile* M = Missile.Get())
-						{
-							M->SetActorTickEnabled(true);
-						}
-					}
-				}
-
-				// ---------- Target parameters ----------
-				if (ATargetAircraft* T = Target.Get())
-				{
-					SlateIM::Text(TEXT("Speed (m/s)"));
-					SlateIM::SpinBox(T->Speed, 0.0, 1000.0); // ClampMin = 0
-
-					// Enum -> combo box
-					const UEnum*    ManeuverEnum = StaticEnum<ETargetManeuver>();
-					TArray<FString> Items;
-					for (int32 i = 0; i < ManeuverEnum->NumEnums() - 1; ++i) // skip hidden _MAX
-					{
-						Items.Add(ManeuverEnum->GetDisplayNameTextByIndex(i).ToString());
-					}
-					int32 Selected = ManeuverEnum->GetIndexByValue(static_cast<int64>(T->ManeuverType));
-					SlateIM::Text(TEXT("Maneuver"));
-					if (SlateIM::ComboBox(Items, Selected)) // verify signature
-					{
-						T->ManeuverType = static_cast<ETargetManeuver>(ManeuverEnum->GetValueByIndex(Selected));
-					}
-
-					SlateIM::Text(TEXT("Turn Rate (deg/s)"));
-					SlateIM::SpinBox(T->TurnRateDegPerSec, -180.0, 180.0);
-
-					SlateIM::Text(TEXT("Weave Frequency (Hz)"));
-					SlateIM::SpinBox(T->WeaveFrequency, 0.05, 5.0); // ClampMin = 0.05
-
-					SlateIM::CheckBox(T->bDrawFlightTrail); // verify; label via params
-					SlateIM::Text(TEXT("Draw Flight Trail"));
-				}
-				else
-				{
-					SlateIM::Text(TEXT("No target"));
-				}
-
-				// ---------- Telemetry graph ----------
-				constexpr int32 MaxSamples = 100;
-				TelemetryHistory.Add(DeltaTime * 1000.0);
-				if (TelemetryHistory.Num() > MaxSamples)
-				{
-					TelemetryHistory.RemoveAt(0, TelemetryHistory.Num() - MaxSamples);
-				}
-
-				SlateIM::MinWidth(300.f);
-				SlateIM::MinHeight(100.f);
-				SlateIM::BeginGraph();
-				{
-					SlateIM::FGraphLineValuesParams Params;
-					Params.ViewRange     = FDoubleRange(0.0, 33.0);
-					Params.LineColor     = FLinearColor::Green;
-					Params.LineThickness = 2.0f;
-					SlateIM::GraphLine(TelemetryHistory, Params);
-				}
-				SlateIM::EndGraph();
-			}
+			VC->RemoveViewportWidgetContent(HUDWidget.ToSharedRef());
 		}
-		SlateIM::EndBorder();
+		HUDWidget.Reset();
 	}
+	HUDViewport.Reset();
+	BuiltForMissile.Reset();
+}
 
-	SlateIM::EndRoot();
+void UUISubsystem::BuildHUD(UGameViewportClient* Viewport, AMissile* M)
+{
+	TWeakObjectPtr<UUISubsystem>        WeakThis(this);
+	TWeakObjectPtr<UGameViewportClient> WeakVC(Viewport);
+
+	// Config edits are read live by the sim. Hook a callback here if it caches derived values,
+	// e.g. FSimConfigChanged::CreateWeakLambda(M, [M]() { M->ResetAndReinitialize(); })
+	TSharedRef<SWidget> MissilePanel = SimUI::BuildStructPanel(
+		M, FMissileConfig::StaticStruct(), &M->GetMutableConfig(), FSimConfigChanged());
+
+	// Target config / telemetry: add more SimUI::BuildStructPanel(...) calls in the scroll box below.
+
+	HUDWidget =
+		SNew(SBox)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Top)
+		.Padding(8.f)
+		.Visibility(EVisibility::SelfHitTestInvisible) // clicks outside the panel pass through
+		[
+			SNew(SBox).WidthOverride(PanelWidth)
+			[
+				SNew(SBorder).BorderImage(SimUI::PanelBrush()).Padding(0.f)
+				[
+					SNew(SExpandableArea)
+					.AreaTitle(INVTEXT("Simulation Settings"))
+					.AreaTitleFont(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+					.InitiallyCollapsed(false)
+					.AllowAnimatedTransition(false)
+					.BorderImage(SimUI::HeaderBrush())
+					.BodyBorderImage(SimUI::PanelBrush())
+					.HeaderPadding(FMargin(8.f, 6.f))
+					.Padding(0.f)
+					.BodyContent()
+					[
+						SNew(SVerticalBox)
+
+						// ---- action bar ----
+						+ SVerticalBox::Slot().AutoHeight().Padding(6.f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.f).Padding(FMargin(0.f, 0.f, 3.f, 0.f))
+							[
+								SNew(SButton)
+								.HAlign(HAlign_Center)
+								.Text(INVTEXT("Launch"))
+								.OnClicked_Lambda([WeakThis]()
+								{
+									if (UUISubsystem* S = WeakThis.Get())
+									{
+										if (AMissile* Mis = S->Missile.Get())
+										{
+											Mis->ResetAndReinitialize();
+											Mis->SetActorTickEnabled(true);
+										}
+										if (ATargetAircraft* T = S->Target.Get())
+										{
+											T->SetActorTickEnabled(true);
+										}
+									}
+									return FReply::Handled();
+								})
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.f).Padding(FMargin(3.f, 0.f, 0.f, 0.f))
+							[
+								SNew(SButton)
+								.HAlign(HAlign_Center)
+								.Text(INVTEXT("Reset Config"))
+								.OnClicked_Lambda([WeakThis]()
+								{
+									if (UUISubsystem* S = WeakThis.Get())
+									{
+										AMissile* Mis = S->Missile.Get();
+										if (Mis && Mis->InitialConfig)
+										{
+											Mis->GetMutableConfig() = Mis->InitialConfig->Settings;
+											Mis->ResetAndReinitialize();
+										}
+									}
+									return FReply::Handled();
+								})
+							]
+						]
+
+						// ---- scrollable details (height follows the viewport) ----
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SBox)
+							.MaxDesiredHeight_Lambda([WeakVC]() -> FOptionalSize
+							{
+								const UGameViewportClient* V = WeakVC.Get();
+								if (V && V->Viewport)
+								{
+									return FOptionalSize(FMath::Max(200.f,
+									                                static_cast<float>(V->Viewport->GetSizeXY().Y) -
+									                                ScrollBottomGap));
+								}
+								return FOptionalSize(700.f);
+							})
+							[
+								SNew(SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									MissilePanel
+								]
+							]
+						]
+					]
+				]
+			]
+		];
+
+	Viewport->AddViewportWidgetContent(HUDWidget.ToSharedRef(), /*ZOrder*/ 10);
+
+	HUDViewport     = Viewport;
+	BuiltForMissile = M;
 }

@@ -13,8 +13,8 @@ void UMissileAutopilot::Reset()
 	RollActuator  = 0.0;
 }
 
-FVector UMissileAutopilot::ComputeDeflections(const UMissileConfigData& Config, const FMissileState& State,
-                                              const FGuidanceCommand&   Command, double              DeltaTime)
+FVector UMissileAutopilot::ComputeDeflections(const FMissileConfig&   Config, const FMissileState& State,
+                                              const FGuidanceCommand& Command, double              DeltaTime)
 {
 	const double AirDensity      = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
 	const double DynamicPressure = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);

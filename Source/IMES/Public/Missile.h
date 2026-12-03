@@ -82,14 +82,19 @@ class IMES_API AMissile : public AActor
 public:
 	AMissile();
 
+	const FMissileConfig& GetConfig() const { return Config; }
+	FMissileConfig&       GetMutableConfig() { return Config; }
+
 protected:
 	virtual void BeginPlay() override;
 
 public:
 	virtual void Tick(float DeltaTime) override;
 
+	void ResetAndReinitialize();
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Missile|Config")
-	TObjectPtr<const UMissileConfigData> Config;
+	TObjectPtr<const UMissileConfigData> InitialConfig;
 
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Autopilot")
 	TObjectPtr<UMissileAutopilot> Autopilot;
@@ -110,7 +115,10 @@ private:
 	static constexpr double FixedTimeStep   = 1.0 / 100.0;
 	double                  TimeAccumulator = 0.0;
 
-	FMissileState State;
+	FMissileState  State;
+	FMissileConfig Config;
+
+	FTransform InitialTransform;
 
 	void Step6DOF(double DeltaTime);
 	void UpdateGuidance(double DeltaTime);
