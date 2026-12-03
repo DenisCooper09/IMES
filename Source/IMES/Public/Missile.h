@@ -5,38 +5,8 @@
 #include "GuidanceLaw.h"
 #include "MissileAutopilot.h"
 #include "MissileConfigData.h"
-#include "MissileMath.h"
+#include "RigidBody6DOF.h"
 #include "Missile.generated.h"
-
-struct FAttitude
-{
-	double Roll;
-	double Pitch;
-	double Yaw;
-};
-
-USTRUCT(BlueprintType)
-struct FMissileKinematics
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	FVector Position = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	FVector Velocity = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	FVector AngularVelocity = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	FQuaternion Orientation;
-
-	FMatrix3X3 Dcm;
-
-	FVector BodyToEarth(const FVector& Body) const;
-	FVector EarthToBody(const FVector& Earth) const;
-};
 
 USTRUCT(BlueprintType)
 struct FMissileTelemetry
@@ -95,7 +65,7 @@ struct FMissileState
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	FMissileKinematics Kinematics;
+	FRigidBody6DOF Kinematics;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	FMissileTelemetry Telemetry;
@@ -142,14 +112,11 @@ private:
 
 	FMissileState State;
 
-	void Initialize6DOF(const double RollDeg, const double PitchDeg, const double YawDeg);
 	void Step6DOF(double DeltaTime);
-
-	void    UpdateGuidance(double DeltaTime);
-	void    UpdateAutopilot(double DeltaTime);
-	void    ComputeForcesAndMoments(FVector& OutEarthAcceleration, FVector& OutAngularAcceleration);
-	void    IntegrateAttitude(const FVector& AngularAcceleration, double DeltaTime);
-	FVector IntegrateTranslation(const FVector& EarthAcceleration, double DeltaTime);
-	void    UpdatePropulsion(double DeltaTime);
-	void    CheckProximityFuze(const FVector& PrevPosition);
+	void UpdateGuidance(double DeltaTime);
+	void UpdateAutopilot(double DeltaTime);
+	void ComputeForcesAndMoments(FVector& OutNetBodyForce, FVector& OutNetBodyMoment) const;
+	void UpdateTelemetry();
+	void UpdatePropulsion(double DeltaTime);
+	void CheckProximityFuze(const FVector& PrevPosition);
 };

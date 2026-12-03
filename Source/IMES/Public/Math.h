@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MissileMath.generated.h"
+#include "Math.generated.h"
 
 USTRUCT(BlueprintType)
 struct FMatrix3X3

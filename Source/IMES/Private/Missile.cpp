@@ -5,16 +5,6 @@
 #include "UISubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
-FVector FMissileKinematics::BodyToEarth(const FVector& Body) const
-{
-	return Dcm * Body;
-}
-
-FVector FMissileKinematics::EarthToBody(const FVector& Earth) const
-{
-	return Dcm.GetTransposed() * Earth;
-}
-
 AMissile::AMissile()
 {
 	PrimaryActorTick.bCanEverTick          = true;
@@ -27,12 +17,32 @@ void AMissile::BeginPlay()
 {
 	Super::BeginPlay();
 
-	const FVector StartLocationMeters = GetActorLocation() / 100.0;
-	State.Kinematics.Position         = FVector(StartLocationMeters.X, StartLocationMeters.Y, -StartLocationMeters.Z);
-	State.Telemetry.Altitude          = -StartLocationMeters.Z;
+	if (!ensureMsgf(Config != nullptr, TEXT("%s has no MissileConfigData assigned!"), *GetName()))
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
 
+	const FVector  StartLocationMeters = GetActorLocation() / 100.0;
+	const FVector  StartPosition(StartLocationMeters.X, StartLocationMeters.Y, -StartLocationMeters.Z);
 	const FRotator StartRotation = GetActorRotation();
-	Initialize6DOF(StartRotation.Roll, StartRotation.Pitch, StartRotation.Yaw);
+
+	const double  InitialMass = Config->Propulsion.DryMass + Config->Propulsion.PropellantMass;
+	const FVector Inertia(Config->Airframe.Ixx, Config->Airframe.Iyy, Config->Airframe.Izz);
+
+	State.Kinematics.Initialize(
+		StartPosition,
+		FVector(Config->Airframe.InitialLaunchSpeed, 0.0, 0.0),
+		StartRotation.Roll,
+		StartRotation.Pitch,
+		StartRotation.Yaw,
+		InitialMass,
+		Inertia
+	);
+
+	State.Control.Mass         = InitialMass;
+	State.Control.bMotorBurned = Config->Propulsion.PropellantMass <= 0.0 || Config->Propulsion.BurnTime <= 0.0;
+	UpdateTelemetry();
 
 	if (!Autopilot)
 	{
@@ -62,46 +72,9 @@ void AMissile::Tick(const float DeltaTime)
 	}
 
 	FVector RenderPosition = State.Kinematics.Position + State.Kinematics.Velocity * TimeAccumulator;
-	RenderPosition.Z       *= -1;
+	RenderPosition.Z       *= -1.0;
 
-	SetActorLocationAndRotation(RenderPosition * 100, static_cast<FQuat>(State.Kinematics.Orientation));
-}
-
-void AMissile::Initialize6DOF(const double RollDeg, const double PitchDeg, const double YawDeg)
-{
-	State.Control.Mass         = Config->Propulsion.DryMass + Config->Propulsion.PropellantMass;
-	State.Control.bMotorBurned = Config->Propulsion.PropellantMass <= 0.0 || Config->Propulsion.BurnTime <= 0.0;
-
-	const double Roll  = FMath::DegreesToRadians(RollDeg);
-	const double Pitch = FMath::DegreesToRadians(PitchDeg);
-	const double Yaw   = FMath::DegreesToRadians(YawDeg);
-
-	const double HalfRoll  = Roll * 0.5;
-	const double HalfPitch = Pitch * 0.5;
-	const double HalfYaw   = Yaw * 0.5;
-
-	const double Cr = FMath::Cos(HalfRoll);
-	const double Sr = FMath::Sin(HalfRoll);
-	const double Cp = FMath::Cos(HalfPitch);
-	const double Sp = FMath::Sin(HalfPitch);
-	const double Cy = FMath::Cos(HalfYaw);
-	const double Sy = FMath::Sin(HalfYaw);
-
-	State.Kinematics.Orientation = FQuaternion(
-		Sr * Cp * Cy - Cr * Sp * Sy,
-		Cr * Sp * Cy + Sr * Cp * Sy,
-		Cr * Cp * Sy - Sr * Sp * Cy,
-		Cr * Cp * Cy + Sr * Sp * Sy
-	);
-
-	State.Kinematics.Dcm = State.Kinematics.Orientation.ToDcm();
-
-	State.Telemetry.Airspeed      = Config->Airframe.InitialLaunchSpeed;
-	State.Telemetry.AngleOfAttack = 0.0;
-	State.Telemetry.SideslipAngle = 0.0;
-	State.Telemetry.BodyVelocity  = FVector(Config->Airframe.InitialLaunchSpeed, 0.0, 0.0);
-
-	State.Kinematics.Velocity = State.Kinematics.BodyToEarth(State.Telemetry.BodyVelocity);
+	SetActorLocationAndRotation(RenderPosition * 100.0, static_cast<FQuat>(State.Kinematics.Orientation));
 }
 
 void AMissile::Step6DOF(const double DeltaTime)
@@ -109,15 +82,36 @@ void AMissile::Step6DOF(const double DeltaTime)
 	UpdateGuidance(DeltaTime);
 	UpdateAutopilot(DeltaTime);
 
-	FVector EarthAcceleration, AngularAcceleration;
-	ComputeForcesAndMoments(EarthAcceleration, AngularAcceleration);
+	FVector NetBodyForce  = FVector::ZeroVector;
+	FVector NetBodyMoment = FVector::ZeroVector;
+	ComputeForcesAndMoments(NetBodyForce, NetBodyMoment);
 
-	IntegrateAttitude(AngularAcceleration, DeltaTime);
-	const FVector PrevPosition = IntegrateTranslation(EarthAcceleration, DeltaTime);
+	State.Kinematics.Step(NetBodyForce, NetBodyMoment, -UPhysicsSettings::Get()->DefaultGravityZ / 100.0, DeltaTime);
+	UpdateTelemetry();
+
+	if (State.Telemetry.LateralGForce > PeakLateralGForce)
+	{
+		PeakLateralGForce = State.Telemetry.LateralGForce;
+	}
+
+	if (State.Telemetry.LateralGForce > Config->Airframe.StructuralFailureGForce)
+	{
+		const FString FailMsg = FString::Printf(
+			TEXT("MISSILE DESTROYED: Structural Overload (%.1f G > %.1f G limit)!"),
+			State.Telemetry.LateralGForce, Config->Airframe.StructuralFailureGForce
+		);
+		UE_LOG(LogTemp, Error, TEXT("%s"), *FailMsg);
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Red, FailMsg);
+		}
+		SetActorTickEnabled(false);
+		return;
+	}
 
 	UpdatePropulsion(DeltaTime);
 
-	CheckProximityFuze(PrevPosition);
+	CheckProximityFuze(State.Kinematics.PreviousPosition);
 }
 
 void AMissile::UpdateGuidance(const double DeltaTime)
@@ -158,11 +152,10 @@ void AMissile::UpdateAutopilot(const double DeltaTime)
 	);
 }
 
-void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FVector& OutAngularAcceleration)
+void AMissile::ComputeForcesAndMoments(FVector& OutNetBodyForce, FVector& OutNetBodyMoment) const
 {
-	const double GravityAcceleration = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
-	const double AirDensity          = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
-	const double DynamicPressure     = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);
+	const double AirDensity      = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
+	const double DynamicPressure = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);
 
 	const double AlphaPitch = State.Telemetry.AngleOfAttack;
 	const double AlphaYaw   = State.Telemetry.SideslipAngle;
@@ -173,60 +166,17 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FVector& O
 	const double Lift      = EffectiveCl * DynamicPressure * Config->Aero.ReferenceArea;
 	const double Drag      = Config->Aero.DragCoefficient * DynamicPressure * Config->Aero.ReferenceArea;
 	const double SideForce = EffectiveCy * DynamicPressure * Config->Aero.ReferenceArea;
+	const double Thrust    = State.Control.bMotorBurned ? 0.0 : Config->Propulsion.Thrust;
 
-	const double LiftAcceleration      = Lift / State.Control.Mass;
-	const double DragAcceleration      = Drag / State.Control.Mass;
-	const double SideForceAcceleration = SideForce / State.Control.Mass;
-	const double ThrustAcceleration    = (State.Control.bMotorBurned ? 0.0 : Config->Propulsion.Thrust) / State.Control.
-		Mass;
-
-	State.Telemetry.FeltBodyAcceleration = FVector(
-		ThrustAcceleration
-		+ LiftAcceleration * FMath::Sin(AlphaPitch)
-		- DragAcceleration * FMath::Cos(AlphaPitch) * FMath::Cos(AlphaYaw),
-
-		-SideForceAcceleration
-		- DragAcceleration * FMath::Sin(AlphaYaw),
-
-		-LiftAcceleration * FMath::Cos(AlphaPitch)
-		- DragAcceleration * FMath::Sin(AlphaPitch)
+	OutNetBodyForce = FVector(
+		Thrust + Lift * FMath::Sin(AlphaPitch) - Drag * FMath::Cos(AlphaPitch) * FMath::Cos(AlphaYaw),
+		-SideForce - Drag * FMath::Sin(AlphaYaw),
+		-Lift * FMath::Cos(AlphaPitch) - Drag * FMath::Sin(AlphaPitch)
 	);
-
-	constexpr double StandardGravity = 9.80665;
-	State.Telemetry.LateralGForce    = FMath::Sqrt(
-		FMath::Square(State.Telemetry.FeltBodyAcceleration.Y) + FMath::Square(State.Telemetry.FeltBodyAcceleration.Z)
-	) / StandardGravity;
-	State.Telemetry.TotalGForce = State.Telemetry.FeltBodyAcceleration.Size() / StandardGravity;
-
-	if (State.Telemetry.LateralGForce > PeakLateralGForce)
-	{
-		PeakLateralGForce = State.Telemetry.LateralGForce;
-	}
-
-	if (State.Telemetry.LateralGForce > Config->Airframe.StructuralFailureGForce)
-	{
-		const FString FailMsg = FString::Printf(
-			TEXT("MISSILE DESTROYED: Structural Overload (%.1f G > %.1f G limit)!"),
-			State.Telemetry.LateralGForce, Config->Airframe.StructuralFailureGForce
-		);
-		UE_LOG(LogTemp, Error, TEXT("%s"), *FailMsg);
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Red, FailMsg);
-		}
-		return;
-	}
-
-	const FVector EarthGravity(0.0, 0.0, GravityAcceleration);
-	const FVector BodyAcceleration = State.Telemetry.FeltBodyAcceleration + State.Kinematics.EarthToBody(EarthGravity);
-
-	OutEarthAcceleration = State.Kinematics.BodyToEarth(BodyAcceleration);
 
 	const double SafeAirspeed = FMath::Max(State.Telemetry.Airspeed, 1.0);
 	const double RateScale    = Config->Aero.ReferenceLength / (2.0 * SafeAirspeed);
 
-	// State.Kinematics.AngularVelocity: X = RollRate (p), Y = PitchRate (q), Z = YawRate (r)
-	// State.Control.FinDeflections: X = DeltaRoll, Y = DeltaPitch, Z = DeltaYaw
 	const double TotalCl =
 		Config->Aero.ClAlphaPitch * AlphaPitch
 		+ Config->Aero.ClAlphaYaw * AlphaYaw
@@ -245,82 +195,35 @@ void AMissile::ComputeForcesAndMoments(FVector& OutEarthAcceleration, FVector& O
 
 	const double MomentFactor = DynamicPressure * Config->Aero.ReferenceArea * Config->Aero.ReferenceLength;
 
-	OutAngularAcceleration = FVector(
-		(MomentFactor / Config->Airframe.Ixx) * TotalCl + State.Kinematics.AngularVelocity.Y * State.Kinematics.
-		AngularVelocity.Z * ((Config->Airframe.Iyy
-			- Config->Airframe.Izz) / Config->Airframe.Ixx),
-		(MomentFactor / Config->Airframe.Iyy) * TotalCm + State.Kinematics.AngularVelocity.X * State.Kinematics.
-		AngularVelocity.Z * ((Config->Airframe.Izz
-			- Config->Airframe.Ixx) / Config->Airframe.Iyy),
-		(MomentFactor / Config->Airframe.Izz) * TotalCn + State.Kinematics.AngularVelocity.X * State.Kinematics.
-		AngularVelocity.Y * ((Config->Airframe.Ixx
-			- Config->Airframe.Iyy) / Config->Airframe.Izz)
-	);
+	OutNetBodyMoment = FVector(TotalCl, TotalCm, TotalCn) * MomentFactor;
 }
 
-void AMissile::IntegrateAttitude(const FVector& AngularAcceleration, const double DeltaTime)
+
+void AMissile::UpdateTelemetry()
 {
-	State.Kinematics.AngularVelocity += AngularAcceleration * DeltaTime;
+	FMissileTelemetry& Tel = State.Telemetry;
 
-	const FVector DeltaAngle       = State.Kinematics.AngularVelocity * DeltaTime;
-	const double  DeltaAngleSquare = DeltaAngle.SizeSquared();
+	Tel.Altitude             = -State.Kinematics.Position.Z;
+	Tel.BodyVelocity         = State.Kinematics.EarthToBody(State.Kinematics.Velocity);
+	Tel.Airspeed             = Tel.BodyVelocity.Size();
+	Tel.FeltBodyAcceleration = State.Kinematics.SpecificBodyForce;
 
-	const double Cn = 1.0 - DeltaAngleSquare / 8.0 + FMath::Square(DeltaAngleSquare) / 384.0;
-	const double Sn = 0.5 - DeltaAngleSquare / 48.0;
-
-	const FQuaternion& Q = State.Kinematics.Orientation;
-
-	FQuaternion NextOrientation(
-		Q.X * Cn
-		+ Q.Y * Sn * DeltaAngle.Z
-		- Q.Z * Sn * DeltaAngle.Y
-		+ Q.W * Sn * DeltaAngle.X,
-
-		-Q.X * Sn * DeltaAngle.Z
-		+ Q.Y * Cn
-		+ Q.Z * Sn * DeltaAngle.X
-		+ Q.W * Sn * DeltaAngle.Y,
-
-		Q.X * Sn * DeltaAngle.Y
-		- Q.Y * Sn * DeltaAngle.X
-		+ Q.Z * Cn
-		+ Q.W * Sn * DeltaAngle.Z,
-
-		-Q.X * Sn * DeltaAngle.X
-		- Q.Y * Sn * DeltaAngle.Y
-		- Q.Z * Sn * DeltaAngle.Z
-		+ Q.W * Cn
-	);
-
-	NextOrientation.Normalize();
-
-	State.Kinematics.Orientation = NextOrientation;
-	State.Kinematics.Dcm         = State.Kinematics.Orientation.ToDcm();
-}
-
-FVector AMissile::IntegrateTranslation(const FVector& EarthAcceleration, const double DeltaTime)
-{
-	const FVector PrevPosition = State.Kinematics.Position;
-
-	State.Kinematics.Velocity += EarthAcceleration * DeltaTime;
-	State.Kinematics.Position += State.Kinematics.Velocity * DeltaTime;
-
-	State.Telemetry.Altitude     = -State.Kinematics.Position.Z;
-	State.Telemetry.BodyVelocity = State.Kinematics.EarthToBody(State.Kinematics.Velocity);
-	State.Telemetry.Airspeed     = State.Telemetry.BodyVelocity.Size();
-
-	if (FMath::Abs(State.Telemetry.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
+	if (FMath::Abs(Tel.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
 	{
-		State.Telemetry.AngleOfAttack = FMath::Atan2(State.Telemetry.BodyVelocity.Z, State.Telemetry.BodyVelocity.X);
-		State.Telemetry.SideslipAngle = FMath::Atan2(State.Telemetry.BodyVelocity.Y, State.Telemetry.BodyVelocity.X);
+		Tel.AngleOfAttack = FMath::Atan2(Tel.BodyVelocity.Z, Tel.BodyVelocity.X);
+		Tel.SideslipAngle = FMath::Atan2(Tel.BodyVelocity.Y, Tel.BodyVelocity.X);
 	}
 	else
 	{
-		State.Telemetry.AngleOfAttack = 0.0;
-		State.Telemetry.SideslipAngle = 0.0;
+		Tel.AngleOfAttack = 0.0;
+		Tel.SideslipAngle = 0.0;
 	}
 
-	return PrevPosition;
+	constexpr double StandardGravity = 9.80665;
+	Tel.LateralGForce                = FMath::Sqrt(
+		FMath::Square(Tel.FeltBodyAcceleration.Y) + FMath::Square(Tel.FeltBodyAcceleration.Z)
+	) / StandardGravity;
+	Tel.TotalGForce = Tel.FeltBodyAcceleration.Size() / StandardGravity;
 }
 
 void AMissile::UpdatePropulsion(const double DeltaTime)
