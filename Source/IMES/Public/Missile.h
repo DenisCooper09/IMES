@@ -23,6 +23,9 @@ struct FMissileTelemetry
 	FVector EulerAnglesRad = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double FlightTime = 0.0;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	double Altitude = 0.0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
@@ -120,7 +123,7 @@ private:
 
 	FTransform InitialTransform;
 
-	void Step6DOF(double DeltaTime);
+	void StepSimulation(double DeltaTime);
 	void UpdateGuidance(double DeltaTime);
 	void UpdateAutopilot(double DeltaTime);
 	void ComputeForcesAndMoments(FVector& OutNetBodyForce, FVector& OutNetBodyMoment) const;

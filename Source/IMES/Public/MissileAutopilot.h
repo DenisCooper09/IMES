@@ -29,20 +29,20 @@ public:
 protected:
 	// Closed-loop natural frequency omega_n (rad/s)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autopilot|Siouris Ch. 5", meta = (ClampMin = "1.0"))
-	double OmegaN = 14.0;
+	double OmegaN = 12.0;
 
 	// Closed-loop damping ratio zeta (0.90 = smooth, no overshoot)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autopilot|Siouris Ch. 5",
 		meta = (ClampMin = "0.2", ClampMax = "2.0"))
-	double Zeta = 0.90;
+	double Zeta = 0.85;
 
 	// Outer-loop integrator gain Ki (rad/s)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autopilot|Siouris Ch. 5", meta = (ClampMin = "0.1"))
-	double OmegaI = 4.5;
+	double OmegaI = 3.5;
 
 	// Fin servo actuator speed (rad/s)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autopilot|Siouris Ch. 5", meta = (ClampMin = "5.0"))
-	double ServoBandwidth = 45.0;
+	double ServoBandwidth = 35.0;
 
 private:
 	double SolveThreeLoopAxis(

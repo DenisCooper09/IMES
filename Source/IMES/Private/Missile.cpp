@@ -45,20 +45,29 @@ void AMissile::Tick(const float DeltaTime)
 
 	while (TimeAccumulator >= FixedTimeStep)
 	{
-		Step6DOF(FixedTimeStep);
+		StepSimulation(FixedTimeStep);
 		TimeAccumulator -= FixedTimeStep;
 	}
 
 	FVector RenderPosition = State.Kinematics.Position + State.Kinematics.Velocity * TimeAccumulator;
 	RenderPosition.Z       *= -1.0;
 
-	SetActorLocationAndRotation(RenderPosition * 100.0, static_cast<FQuat>(State.Kinematics.Orientation));
+	const FQuat RenderRotation(
+		-State.Kinematics.Orientation.X,
+		-State.Kinematics.Orientation.Y,
+		State.Kinematics.Orientation.Z,
+		State.Kinematics.Orientation.W
+	);
+
+	SetActorLocationAndRotation(RenderPosition * 100.0, RenderRotation);
 }
 
 void AMissile::ResetAndReinitialize()
 {
 	SetActorTransform(InitialTransform);
 	SetActorTickEnabled(false);
+
+	State.Telemetry.FlightTime = 0.0;
 
 	TimeAccumulator     = 0.0;
 	MinimumMissDistance = -1.0;
@@ -95,8 +104,10 @@ void AMissile::ResetAndReinitialize()
 	UpdateTelemetry();
 }
 
-void AMissile::Step6DOF(const double DeltaTime)
+void AMissile::StepSimulation(const double DeltaTime)
 {
+	State.Telemetry.FlightTime += DeltaTime;
+
 	UpdateGuidance(DeltaTime);
 	UpdateAutopilot(DeltaTime);
 
@@ -181,8 +192,12 @@ void AMissile::ComputeForcesAndMoments(FVector& OutNetBodyForce, FVector& OutNet
 	const double EffectiveCl = Config.Aero.LiftCoefficient * AlphaPitch;
 	const double EffectiveCy = Config.Aero.SideForceCoefficient * AlphaYaw;
 
+	const double TotalLiftSq = FMath::Square(EffectiveCl) + FMath::Square(EffectiveCy);
+	const double InducedDrag = 0.08 * TotalLiftSq;
+	const double TotalCd     = Config.Aero.DragCoefficient + InducedDrag;
+
 	const double Lift      = EffectiveCl * DynamicPressure * Config.Aero.ReferenceArea;
-	const double Drag      = Config.Aero.DragCoefficient * DynamicPressure * Config.Aero.ReferenceArea;
+	const double Drag      = TotalCd * DynamicPressure * Config.Aero.ReferenceArea;
 	const double SideForce = EffectiveCy * DynamicPressure * Config.Aero.ReferenceArea;
 	const double Thrust    = State.Control.bMotorBurned ? 0.0 : Config.Propulsion.Thrust;
 

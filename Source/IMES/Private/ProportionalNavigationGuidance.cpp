@@ -25,8 +25,25 @@ FGuidanceCommand UProportionalNavigationGuidance::ComputeGuidance(
 	const double  ClosingVelocity          = -FVector::DotProduct(RelativePosition, RelativeVelocity) / Range;
 	const double  EffectiveClosingVelocity = FMath::Max(ClosingVelocity, FMath::Max(MissileState.Telemetry.Airspeed, 100.0));
 
-	const FVector LosRate     = (RelativePosition ^ RelativeVelocity) / RangeSquared;
-	Command.AccelerationEarth = NavigationConstant * EffectiveClosingVelocity * (LosRate ^ LosUnit);
+	// 1. Gain-Scheduled Navigation Constant (N)
+	const double NavRamp    = FMath::SmoothStep(0.5, 2.0, MissileState.Telemetry.FlightTime);
+	const double EffectiveN = NavigationConstant * NavRamp;
 
+	// 2. Pure Proportional Navigation term
+	const FVector LosRate = (RelativePosition ^ RelativeVelocity) / RangeSquared;
+	FVector AccelCmd      = EffectiveN * EffectiveClosingVelocity * (LosRate ^ LosUnit);
+
+	// 3. Range-Adaptive Biased PN Midcourse Loft
+	const double HorizontalRange = FVector2D(RelativePosition.X, RelativePosition.Y).Size();
+	const double RangeScale      = FMath::Clamp((HorizontalRange - 3000.0) / 22000.0, 0.0, 1.0);
+	const double TerminalFade    = FMath::SmoothStep(1800.0, 3800.0, Range);
+
+	const double AltitudeDelta   = TargetPosition.Z - MissileState.Kinematics.Position.Z;
+	const double CeilingFade     = FMath::SmoothStep(3500.0, 500.0, AltitudeDelta);
+
+	const double LoftAccel       = (35.0 * RangeScale) * TerminalFade * CeilingFade * NavRamp;
+	AccelCmd.Z                  -= LoftAccel;
+
+	Command.AccelerationEarth = AccelCmd;
 	return Command;
 }

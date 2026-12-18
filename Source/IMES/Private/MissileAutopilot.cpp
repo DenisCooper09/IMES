@@ -25,19 +25,27 @@ FVector UMissileAutopilot::ComputeDeflections(const FMissileConfig&   Config, co
 		return {};
 	}
 
-	// --- Step 1: Gravity Compensation & Structural G-Limit ---
+	// --- Step 1: Gravity Compensation & Dynamic-Pressure G-Limit ---
 	FVector      CmdEarth = Command.AccelerationEarth;
 	const double Gravity  = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
 	CmdEarth.Z            -= Gravity; // NED Z is Down, so subtract gravity to lift up
 
 	FVector CmdBody = State.Kinematics.EarthToBody(CmdEarth);
 
-	const double MaxAccel   = Config.Airframe.MaxGForce * 9.80665;
+	// Cap commanded G to what the airframe can physically generate at current Dynamic Pressure
+	constexpr double MaxSafeAoARad = 0.26; // ~15 deg max AoA
+	const double     MaxAeroForce  = DynamicPressure * Config.Aero.ReferenceArea * Config.Aero.LiftCoefficient *
+		MaxSafeAoARad;
+	const double MaxAeroAccel    = MaxAeroForce / FMath::Max(State.Control.Mass, 1.0);
+	const double StructuralLimit = Config.Airframe.MaxGForce * 9.80665;
+
+	const double EffectiveMaxAccel = FMath::Min(StructuralLimit, FMath::Max(MaxAeroAccel, 15.0));
+
 	const double LateralMag = FMath::Sqrt(FMath::Square(CmdBody.Y) + FMath::Square(CmdBody.Z));
-	if (LateralMag > MaxAccel)
+	if (LateralMag > EffectiveMaxAccel)
 	{
-		CmdBody.Y *= MaxAccel / LateralMag;
-		CmdBody.Z *= MaxAccel / LateralMag;
+		CmdBody.Y *= EffectiveMaxAccel / LateralMag;
+		CmdBody.Z *= EffectiveMaxAccel / LateralMag;
 	}
 
 	const double Speed   = FMath::Max(State.Telemetry.Airspeed, 40.0);
@@ -71,10 +79,21 @@ FVector UMissileAutopilot::ComputeDeflections(const FMissileConfig&   Config, co
 	);
 
 	// --- Step 4: Roll Hold Channel (Keeps Wings Level) ---
+	// --- Step 4: Roll Hold Channel (Realistic Soft Stabilization + Aero Micro-Roll) ---
 	const double LDelta = FMath::Max((DynamicPressure * S * d * Config.Aero.ClDelta) / Config.Airframe.Ixx, 1.0);
 	const double Lp = (DynamicPressure * S * FMath::Square(d) * Config.Aero.ClP) / (2.0 * Speed * Config.Airframe.Ixx);
-	const double RollError = -State.Kinematics.Dcm(2, 1);
-	const double RollAccCmd = (100.0 * RollError) - ((2.0 * Zeta * 10.0 + Lp) * State.Kinematics.AngularVelocity.X);
+
+	// Subtle, slow aerodynamic roll bias (~3-5 deg) so the airframe feels alive in airflow
+	const double AeroRollBias = 0.06 * FMath::Sin(State.Telemetry.FlightTime * 1.3)
+		+ 0.03 * FMath::Cos(State.Telemetry.FlightTime * 2.7);
+
+	const double RollError = -State.Kinematics.Dcm(2, 1) + AeroRollBias;
+
+	// Relaxed roll bandwidth (omega_roll = 4.5 rad/s -> gain ~20.0 instead of 100.0)
+	constexpr double RollOmegaN = 4.5;
+	constexpr double RollZeta   = 0.70;
+	const double     RollAccCmd = (FMath::Square(RollOmegaN) * RollError)
+		- ((2.0 * RollZeta * RollOmegaN + Lp) * State.Kinematics.AngularVelocity.X);
 	const double ClampedRoll = FMath::Clamp(RollAccCmd / LDelta, -MaxDefl, MaxDefl);
 
 	RollActuator = FMath::FInterpTo(RollActuator, ClampedRoll, DeltaTime, ServoBandwidth);
@@ -95,7 +114,7 @@ double UMissileAutopilot::SolveThreeLoopAxis(double CmdAccel, double          Me
 		/ FMath::Max(NormalSlope * SafeControl * Kr, 200.0);
 	const double Ki = OmegaI;
 
-	// 2. Outer Integral Loop (with anti-windup stop when fins hit 20 deg limit)
+	// 2. Outer Integral Loop (with anti-windup stop when fins hit deflection limit)
 	const double Error        = CmdAccel - MeasuredAccel;
 	const double Proportional = Kr * (Ka * Error - AngularRate);
 	const double CandidateCmd = InOutIntegral + Proportional;

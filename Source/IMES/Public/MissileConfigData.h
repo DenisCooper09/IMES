@@ -10,7 +10,7 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
 		meta = (ClampMin = "0.1", ClampMax = "25.0", UIMin = "1.0", UIMax = "15.0"))
-	double LiftCoefficient = 4.0;
+	double LiftCoefficient = 16.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
 		meta = (ClampMin = "0.01", ClampMax = "2.5", UIMin = "0.1", UIMax = "1.2"))
@@ -18,7 +18,7 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
 		meta = (ClampMin = "0.1", ClampMax = "25.0", UIMin = "1.0", UIMax = "15.0"))
-	double SideForceCoefficient = 4.0;
+	double SideForceCoefficient = 16.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Geometry",
 		meta = (ForceUnits = "m²", ClampMin = "0.001", ClampMax = "2.0", UIMin = "0.004", UIMax = "0.5"))
@@ -30,11 +30,11 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-20.0", ClampMax = "0.0", UIMin = "-10.0", UIMax = "-0.1"))
-	double CmAlpha = -2.5;
+	double CmAlpha = -4.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "0.0", ClampMax = "20.0", UIMin = "0.1", UIMax = "10.0"))
-	double CnAlphaYaw = 2.5;
+	double CnAlphaYaw = 4.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-100.0", ClampMax = "-0.01", UIMin = "-50.0", UIMax = "-1.0"))
@@ -54,7 +54,7 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-5.0", ClampMax = "5.0", UIMin = "-1.0", UIMax = "1.0"))
-	double ClAlphaYaw = 0.0;
+	double ClAlphaYaw = -0.45;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Control",
 		meta = (ClampMin = "0.0", ClampMax = "15.0", UIMin = "0.1", UIMax = "5.0"))
@@ -62,11 +62,11 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Control",
 		meta = (ClampMin = "-20.0", ClampMax = "20.0", UIMin = "-10.0", UIMax = "10.0"))
-	double CmDelta = -3.0;
+	double CmDelta = -5.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Control",
 		meta = (ClampMin = "-20.0", ClampMax = "20.0", UIMin = "-10.0", UIMax = "10.0"))
-	double CnDelta = -3.0;
+	double CnDelta = -5.0;
 };
 
 USTRUCT(BlueprintType)
