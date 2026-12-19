@@ -17,6 +17,10 @@ struct FMissileAeroParams
 	double DragCoefficient = 0.35;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
+		meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.01", UIMax = "0.25"))
+	double InducedDragFactor = 0.08;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
 		meta = (ClampMin = "0.1", ClampMax = "25.0", UIMin = "1.0", UIMax = "15.0"))
 	double SideForceCoefficient = 16.0;
 
@@ -108,13 +112,17 @@ struct FMissileAirframeParams
 		meta = (ClampMin = "0.5", ClampMax = "25000.0", UIMin = "2.0", UIMax = "8000.0"))
 	double Izz = 2100.0;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits",
-		meta = (Units = "G", ClampMin = "1.0", ClampMax = "100.0", UIMin = "5.0", UIMax = "60.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits", DisplayName = "Max G-Force",
+		meta = (Units = "Multiplier", ClampMin = "1.0", ClampMax = "100.0", UIMin = "5.0", UIMax = "60.0"))
 	double MaxGForce = 20.0;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits",
-		meta = (Units = "G", ClampMin = "2.0", ClampMax = "150.0", UIMin = "10.0", UIMax = "80.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits", DisplayName = "Structural Failure G-Force",
+		meta = (Units = "Multiplier", ClampMin = "2.0", ClampMax = "150.0", UIMin = "10.0", UIMax = "80.0"))
 	double StructuralFailureGForce = 25.0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits",
+		meta = (Units = "deg", ClampMin = "1.0", ClampMax = "45.0", UIMin = "5.0", UIMax = "30.0"))
+	double MaxSafeAoADeg = 15.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Control",
 		meta = (Units = "deg", ClampMin = "1.0", ClampMax = "40.0", UIMin = "5.0", UIMax = "30.0"))
@@ -130,6 +138,48 @@ struct FMissileAirframeParams
 };
 
 USTRUCT(BlueprintType)
+struct FMissileAutopilotParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Three-Loop Gains",
+		meta = (ClampMin = "1.0", ClampMax = "40.0", UIMin = "3.0", UIMax = "25.0"))
+	double OmegaN = 12.0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Three-Loop Gains",
+		meta = (ClampMin = "0.2", ClampMax = "2.0", UIMin = "0.4", UIMax = "1.5"))
+	double Zeta = 0.85;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Three-Loop Gains",
+		meta = (ClampMin = "0.1", ClampMax = "20.0", UIMin = "0.5", UIMax = "10.0"))
+	double OmegaI = 3.5;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Actuator",
+		meta = (ClampMin = "5.0", ClampMax = "120.0", UIMin = "10.0", UIMax = "80.0"))
+	double ServoBandwidth = 35.0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thresholds",
+		meta = (ForceUnits = "Pa", ClampMin = "0.0", ClampMax = "5000.0", UIMin = "50.0", UIMax = "1500.0"))
+	double MinControlDynamicPressure = 350.0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thresholds",
+		meta = (ForceUnits = "m/s2", ClampMin = "1.0", ClampMax = "100.0", UIMin = "5.0", UIMax = "50.0"))
+	double MinAccelLimit = 15.0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll Channel",
+		meta = (ClampMin = "0.5", ClampMax = "25.0", UIMin = "1.0", UIMax = "15.0"))
+	double RollOmegaN = 4.5;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll Channel",
+		meta = (ClampMin = "0.2", ClampMax = "2.0", UIMin = "0.4", UIMax = "1.5"))
+	double RollZeta = 0.70;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll Channel",
+		meta = (ClampMin = "0.0", ClampMax = "2.0", UIMin = "0.0", UIMax = "1.0"))
+	double RollPerturbationScale = 1.0;
+};
+
+USTRUCT(BlueprintType)
 struct FMissileConfig
 {
 	GENERATED_BODY()
@@ -142,6 +192,9 @@ struct FMissileConfig
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Missile")
 	FMissileAirframeParams Airframe;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Missile")
+	FMissileAutopilotParams Autopilot;
 };
 
 UCLASS(BlueprintType)

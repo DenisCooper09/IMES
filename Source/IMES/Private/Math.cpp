@@ -44,6 +44,30 @@ FMatrix3X3 FMatrix3X3::GetTransposed() const
 	return Result;
 }
 
+FMatrix3X3 FMatrix3X3::WindToBody(const double Alpha, const double Beta)
+{
+	const double CosAlpha = FMath::Cos(Alpha);
+	const double SinAlpha = FMath::Sin(Alpha);
+	const double CosBeta  = FMath::Cos(Beta);
+	const double SinBeta  = FMath::Sin(Beta);
+
+	FMatrix3X3 R;
+
+	R(0, 0) = CosAlpha * CosBeta;
+	R(0, 1) = CosAlpha * SinBeta;
+	R(0, 2) = -SinAlpha;
+
+	R(1, 0) = -SinBeta;
+	R(1, 1) = CosBeta;
+	R(1, 2) = 0.0;
+
+	R(2, 0) = SinAlpha * CosBeta;
+	R(2, 1) = SinAlpha * SinBeta;
+	R(2, 2) = CosAlpha;
+
+	return R;
+}
+
 void FQuaternion::Normalize()
 {
 	if (const double Scale = 1 / FMath::Sqrt(X * X + Y * Y + Z * Z + W * W); Scale > UE_DOUBLE_SMALL_NUMBER)

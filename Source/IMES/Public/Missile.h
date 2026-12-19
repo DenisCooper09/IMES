@@ -24,7 +24,7 @@ struct FMissileTelemetry
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	double FlightTime = 0.0;
-	
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	double Altitude = 0.0;
 
@@ -99,9 +99,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Missile|Config")
 	TObjectPtr<const UMissileConfigData> InitialConfig;
 
-	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Autopilot")
-	TObjectPtr<UMissileAutopilot> Autopilot;
-
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Guidance")
 	TObjectPtr<UGuidanceLaw> GuidanceLaw;
 
@@ -121,12 +118,13 @@ private:
 	FMissileState  State;
 	FMissileConfig Config;
 
+	FMissileAutopilot Autopilot;
+
 	FTransform InitialTransform;
 
 	void StepSimulation(double DeltaTime);
 	void UpdateGuidance(double DeltaTime);
 	void UpdateAutopilot(double DeltaTime);
-	void ComputeForcesAndMoments(FVector& OutNetBodyForce, FVector& OutNetBodyMoment) const;
 	void UpdateTelemetry();
 	void UpdatePropulsion(double DeltaTime);
 	void CheckProximityFuze(const FVector& PrevPosition);

@@ -20,6 +20,8 @@ struct FMatrix3X3
 
 	FMatrix3X3 GetTransposed() const;
 
+	static FMatrix3X3 WindToBody(double Alpha, double Beta);
+
 private:
 	double M[3 * 3] = {
 		1.0, 0.0, 0.0,

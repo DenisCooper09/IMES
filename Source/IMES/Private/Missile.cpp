@@ -1,6 +1,7 @@
 #include "Missile.h"
 
 #include "GuidanceLaw.h"
+#include "MissileAerodynamics6DOF.h"
 #include "StandardAtmosphere.h"
 #include "UISubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
@@ -9,8 +10,6 @@ AMissile::AMissile()
 {
 	PrimaryActorTick.bCanEverTick          = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
-
-	Autopilot = CreateDefaultSubobject<UMissileAutopilot>(TEXT("DefaultAutopilot"));
 }
 
 void AMissile::BeginPlay()
@@ -73,11 +72,7 @@ void AMissile::ResetAndReinitialize()
 	MinimumMissDistance = -1.0;
 	PeakLateralGForce   = 0.0;
 
-	if (!Autopilot)
-	{
-		Autopilot = NewObject<UMissileAutopilot>(this);
-	}
-	Autopilot->Reset();
+	Autopilot.Reset();
 
 	const FVector  StartLocationMeters = InitialTransform.GetLocation() / 100.0;
 	const FVector  StartPositionNed(StartLocationMeters.X, StartLocationMeters.Y, -StartLocationMeters.Z);
@@ -113,7 +108,7 @@ void AMissile::StepSimulation(const double DeltaTime)
 
 	FVector NetBodyForce  = FVector::ZeroVector;
 	FVector NetBodyMoment = FVector::ZeroVector;
-	ComputeForcesAndMoments(NetBodyForce, NetBodyMoment);
+	FMissileAerodynamics6DOF::ComputeForcesAndMoments(Config, State, NetBodyForce, NetBodyMoment);
 
 	State.Kinematics.Step(NetBodyForce, NetBodyMoment, -UPhysicsSettings::Get()->DefaultGravityZ / 100.0, DeltaTime);
 	UpdateTelemetry();
@@ -167,70 +162,13 @@ void AMissile::UpdateGuidance(const double DeltaTime)
 
 void AMissile::UpdateAutopilot(const double DeltaTime)
 {
-	if (!Autopilot)
-	{
-		State.Control.FinDeflections = FVector::ZeroVector;
-		return;
-	}
-
-	State.Control.FinDeflections = Autopilot->ComputeDeflections(
+	State.Control.FinDeflections = Autopilot.ComputeDeflections(
 		Config,
 		State,
 		State.Control.GuidanceCommand,
 		DeltaTime
 	);
 }
-
-void AMissile::ComputeForcesAndMoments(FVector& OutNetBodyForce, FVector& OutNetBodyMoment) const
-{
-	const double AirDensity      = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
-	const double DynamicPressure = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);
-
-	const double AlphaPitch = State.Telemetry.AngleOfAttack;
-	const double AlphaYaw   = State.Telemetry.SideslipAngle;
-
-	const double EffectiveCl = Config.Aero.LiftCoefficient * AlphaPitch;
-	const double EffectiveCy = Config.Aero.SideForceCoefficient * AlphaYaw;
-
-	const double TotalLiftSq = FMath::Square(EffectiveCl) + FMath::Square(EffectiveCy);
-	const double InducedDrag = 0.08 * TotalLiftSq;
-	const double TotalCd     = Config.Aero.DragCoefficient + InducedDrag;
-
-	const double Lift      = EffectiveCl * DynamicPressure * Config.Aero.ReferenceArea;
-	const double Drag      = TotalCd * DynamicPressure * Config.Aero.ReferenceArea;
-	const double SideForce = EffectiveCy * DynamicPressure * Config.Aero.ReferenceArea;
-	const double Thrust    = State.Control.bMotorBurned ? 0.0 : Config.Propulsion.Thrust;
-
-	OutNetBodyForce = FVector(
-		Thrust + Lift * FMath::Sin(AlphaPitch) - Drag * FMath::Cos(AlphaPitch) * FMath::Cos(AlphaYaw),
-		-SideForce - Drag * FMath::Sin(AlphaYaw),
-		-Lift * FMath::Cos(AlphaPitch) - Drag * FMath::Sin(AlphaPitch)
-	);
-
-	const double SafeAirspeed = FMath::Max(State.Telemetry.Airspeed, 1.0);
-	const double RateScale    = Config.Aero.ReferenceLength / (2.0 * SafeAirspeed);
-
-	const double TotalCl =
-		Config.Aero.ClAlphaPitch * AlphaPitch
-		+ Config.Aero.ClAlphaYaw * AlphaYaw
-		+ Config.Aero.ClDelta * State.Control.FinDeflections.X
-		+ Config.Aero.ClP * State.Kinematics.AngularVelocity.X * RateScale;
-
-	const double TotalCm =
-		Config.Aero.CmAlpha * AlphaPitch
-		+ Config.Aero.CmDelta * State.Control.FinDeflections.Y
-		+ Config.Aero.CmQ * State.Kinematics.AngularVelocity.Y * RateScale;
-
-	const double TotalCn =
-		Config.Aero.CnAlphaYaw * AlphaYaw
-		+ Config.Aero.CnDelta * State.Control.FinDeflections.Z
-		+ Config.Aero.CnR * State.Kinematics.AngularVelocity.Z * RateScale;
-
-	const double MomentFactor = DynamicPressure * Config.Aero.ReferenceArea * Config.Aero.ReferenceLength;
-
-	OutNetBodyMoment = FVector(TotalCl, TotalCm, TotalCn) * MomentFactor;
-}
-
 
 void AMissile::UpdateTelemetry()
 {
