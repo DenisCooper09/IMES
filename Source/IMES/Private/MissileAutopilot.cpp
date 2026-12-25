@@ -27,8 +27,8 @@ FVector FMissileAutopilot::ComputeDeflections(
 	}
 
 	const double Speed         = FMath::Max(State.Telemetry.Airspeed, 40.0);
-	const double Mass          = FMath::Max(State.Control.Mass, 1.0);
-	const double S             = Config.Aero.ReferenceArea;
+	const double Mass          = FMath::Max(State.Kinematics.Mass, 1.0);
+	const double S             = Config.Aero.GetReferenceArea();
 	const double d             = Config.Aero.ReferenceLength;
 	const double MaxDeflection = FMath::DegreesToRadians(Config.Airframe.MaxFinDeflectionDeg);
 

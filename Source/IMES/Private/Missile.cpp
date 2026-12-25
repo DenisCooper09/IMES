@@ -1,10 +1,35 @@
 #include "Missile.h"
-
 #include "GuidanceLaw.h"
 #include "MissileAerodynamics6DOF.h"
-#include "StandardAtmosphere.h"
 #include "UISubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+
+void FMissileTelemetry::Update(const FRigidBody6DOF& Kinematics)
+{
+	Altitude             = -Kinematics.Position.Z;
+	BodyVelocity         = Kinematics.EarthToBody(Kinematics.Velocity);
+	Airspeed             = BodyVelocity.Size();
+	FeltBodyAcceleration = Kinematics.SpecificBodyForce;
+
+	if (FMath::Abs(BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
+	{
+		AngleOfAttack = FMath::Atan2(BodyVelocity.Z, BodyVelocity.X);
+		SideslipAngle = FMath::Atan2(BodyVelocity.Y, BodyVelocity.X);
+	}
+	else
+	{
+		AngleOfAttack = 0.0;
+		SideslipAngle = 0.0;
+	}
+
+	constexpr double StandardGravity = 9.80665;
+
+	LateralGForce =
+		FMath::Sqrt(FMath::Square(FeltBodyAcceleration.Y) + FMath::Square(FeltBodyAcceleration.Z)) /
+		StandardGravity;
+
+	TotalGForce = FeltBodyAcceleration.Size() / StandardGravity;
+}
 
 AMissile::AMissile()
 {
@@ -93,10 +118,10 @@ void AMissile::ResetAndReinitialize()
 
 	State.Control.GuidanceCommand = FGuidanceCommand();
 	State.Control.FinDeflections  = FVector::ZeroVector;
-	State.Control.Mass            = InitialMass;
+	State.Kinematics.Mass         = InitialMass;
 	State.Control.bMotorBurned    = Config.Propulsion.PropellantMass <= 0.0 || Config.Propulsion.BurnTime <= 0.0;
 
-	UpdateTelemetry();
+	State.Telemetry.Update(State.Kinematics);
 }
 
 void AMissile::StepSimulation(const double DeltaTime)
@@ -111,7 +136,7 @@ void AMissile::StepSimulation(const double DeltaTime)
 	FMissileAerodynamics6DOF::ComputeForcesAndMoments(Config, State, NetBodyForce, NetBodyMoment);
 
 	State.Kinematics.Step(NetBodyForce, NetBodyMoment, -UPhysicsSettings::Get()->DefaultGravityZ / 100.0, DeltaTime);
-	UpdateTelemetry();
+	State.Telemetry.Update(State.Kinematics);
 
 	if (State.Telemetry.LateralGForce > PeakLateralGForce)
 	{
@@ -146,11 +171,8 @@ void AMissile::UpdateGuidance(const double DeltaTime)
 		return;
 	}
 
-	const FVector TargetUnrealPos = TargetActor->GetActorLocation() / 100.0;
-	const FVector TargetPosition  = FVector(TargetUnrealPos.X, TargetUnrealPos.Y, -TargetUnrealPos.Z);
-
-	const FVector TargetUnrealVel = TargetActor->GetVelocity() / 100.0;
-	const FVector TargetVelocity  = FVector(TargetUnrealVel.X, TargetUnrealVel.Y, -TargetUnrealVel.Z);
+	const FVector TargetPosition = UnrealToNed(TargetActor->GetActorLocation());
+	const FVector TargetVelocity = UnrealToNed(TargetActor->GetVelocity());
 
 	State.Control.GuidanceCommand = GuidanceLaw->ComputeGuidance(
 		State,
@@ -170,45 +192,18 @@ void AMissile::UpdateAutopilot(const double DeltaTime)
 	);
 }
 
-void AMissile::UpdateTelemetry()
-{
-	FMissileTelemetry& Tel = State.Telemetry;
-
-	Tel.Altitude             = -State.Kinematics.Position.Z;
-	Tel.BodyVelocity         = State.Kinematics.EarthToBody(State.Kinematics.Velocity);
-	Tel.Airspeed             = Tel.BodyVelocity.Size();
-	Tel.FeltBodyAcceleration = State.Kinematics.SpecificBodyForce;
-
-	if (FMath::Abs(Tel.BodyVelocity.X) > UE_DOUBLE_SMALL_NUMBER)
-	{
-		Tel.AngleOfAttack = FMath::Atan2(Tel.BodyVelocity.Z, Tel.BodyVelocity.X);
-		Tel.SideslipAngle = FMath::Atan2(Tel.BodyVelocity.Y, Tel.BodyVelocity.X);
-	}
-	else
-	{
-		Tel.AngleOfAttack = 0.0;
-		Tel.SideslipAngle = 0.0;
-	}
-
-	constexpr double StandardGravity = 9.80665;
-	Tel.LateralGForce                = FMath::Sqrt(
-		FMath::Square(Tel.FeltBodyAcceleration.Y) + FMath::Square(Tel.FeltBodyAcceleration.Z)
-	) / StandardGravity;
-	Tel.TotalGForce = Tel.FeltBodyAcceleration.Size() / StandardGravity;
-}
-
 void AMissile::UpdatePropulsion(const double DeltaTime)
 {
-	if (!State.Control.bMotorBurned && State.Control.Mass > Config.Propulsion.DryMass)
+	if (!State.Control.bMotorBurned && State.Kinematics.Mass > Config.Propulsion.DryMass)
 	{
 		const double MassFlowRate = Config.Propulsion.BurnTime > UE_DOUBLE_SMALL_NUMBER
 			                            ? Config.Propulsion.PropellantMass / Config.Propulsion.BurnTime
 			                            : 0.0;
-		State.Control.Mass -= MassFlowRate * DeltaTime;
+		State.Kinematics.Mass -= MassFlowRate * DeltaTime;
 
-		if (State.Control.Mass <= Config.Propulsion.DryMass)
+		if (State.Kinematics.Mass <= Config.Propulsion.DryMass)
 		{
-			State.Control.Mass         = Config.Propulsion.DryMass;
+			State.Kinematics.Mass      = Config.Propulsion.DryMass;
 			State.Control.bMotorBurned = true;
 		}
 	}
@@ -221,8 +216,7 @@ void AMissile::CheckProximityFuze(const FVector& PrevPosition)
 		return;
 	}
 
-	const FVector TargetUnrealPos = TargetActor->GetActorLocation() / 100.0;
-	const FVector TargetPosition  = FVector(TargetUnrealPos.X, TargetUnrealPos.Y, -TargetUnrealPos.Z);
+	const FVector TargetPosition = UnrealToNed(TargetActor->GetActorLocation());
 
 	const double SegmentMissDistance = FMath::PointDistToSegment(TargetPosition, PrevPosition,
 	                                                             State.Kinematics.Position);

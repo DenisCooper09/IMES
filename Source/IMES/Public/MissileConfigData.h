@@ -13,24 +13,25 @@ struct FMissileAeroParams
 	double LiftCoefficient = 16.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
+		meta = (ClampMin = "0.1", ClampMax = "25.0", UIMin = "1.0", UIMax = "15.0"))
+	double SideForceCoefficient = 16.0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
 		meta = (ClampMin = "0.01", ClampMax = "2.5", UIMin = "0.1", UIMax = "1.2"))
-	double DragCoefficient = 0.35;
+	double DragCoefficient = 0.2;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
 		meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.01", UIMax = "0.25"))
 	double InducedDragFactor = 0.08;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Force Coefficients",
-		meta = (ClampMin = "0.1", ClampMax = "25.0", UIMin = "1.0", UIMax = "15.0"))
-	double SideForceCoefficient = 16.0;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Geometry",
-		meta = (ForceUnits = "m²", ClampMin = "0.001", ClampMax = "2.0", UIMin = "0.004", UIMax = "0.5"))
-	double ReferenceArea = 0.132;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Geometry",
 		meta = (Units = "m", ClampMin = "0.03", ClampMax = "2.0", UIMin = "0.07", UIMax = "0.7"))
 	double ReferenceLength = 0.41;
+
+	double GetReferenceArea() const
+	{
+		return UE_DOUBLE_PI * FMath::Square(ReferenceLength * 0.5);
+	}
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-20.0", ClampMax = "0.0", UIMin = "-10.0", UIMax = "-0.1"))
@@ -42,15 +43,15 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-100.0", ClampMax = "-0.01", UIMin = "-50.0", UIMax = "-1.0"))
-	double CmQ = -15.0;
+	double CmQ = -30.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-100.0", ClampMax = "-0.01", UIMin = "-50.0", UIMax = "-1.0"))
-	double CnR = -15.0;
+	double CnR = -30.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-50.0", ClampMax = "-0.01", UIMin = "-15.0", UIMax = "-0.1"))
-	double ClP = -2.0;
+	double ClP = -3.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-5.0", ClampMax = "5.0", UIMin = "-1.0", UIMax = "1.0"))
@@ -58,7 +59,7 @@ struct FMissileAeroParams
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Moments",
 		meta = (ClampMin = "-5.0", ClampMax = "5.0", UIMin = "-1.0", UIMax = "1.0"))
-	double ClAlphaYaw = -0.45;
+	double ClAlphaYaw = 0.0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Control",
 		meta = (ClampMin = "0.0", ClampMax = "15.0", UIMin = "0.1", UIMax = "5.0"))

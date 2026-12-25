@@ -11,7 +11,7 @@ void FMissileAerodynamics6DOF::ComputeForcesAndMoments(
 {
 	const double AirDensity = FStandardAtmosphere::GetAirDensity(State.Telemetry.Altitude);
 	const double q          = 0.5 * AirDensity * FMath::Square(State.Telemetry.Airspeed);
-	const double S          = Config.Aero.ReferenceArea;
+	const double S          = Config.Aero.GetReferenceArea();
 	const double d          = Config.Aero.ReferenceLength;
 
 	const double Alpha = State.Telemetry.AngleOfAttack;

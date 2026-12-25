@@ -42,6 +42,8 @@ struct FMissileTelemetry
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	double TotalGForce = 0.0;
+
+	void Update(const FRigidBody6DOF& Kinematics);
 };
 
 USTRUCT(BlueprintType)
@@ -54,9 +56,6 @@ struct FMissileControlState
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	FVector FinDeflections = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	double Mass = 0.0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	bool bMotorBurned = false;
@@ -125,7 +124,6 @@ private:
 	void StepSimulation(double DeltaTime);
 	void UpdateGuidance(double DeltaTime);
 	void UpdateAutopilot(double DeltaTime);
-	void UpdateTelemetry();
 	void UpdatePropulsion(double DeltaTime);
 	void CheckProximityFuze(const FVector& PrevPosition);
 };

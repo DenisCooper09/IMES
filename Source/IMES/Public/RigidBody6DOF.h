@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Math.h"
+#include "RigidBody6DOF.generated.h"
 
 USTRUCT(BlueprintType)
 struct FRigidBody6DOF

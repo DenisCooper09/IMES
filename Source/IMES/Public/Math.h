@@ -3,6 +3,16 @@
 #include "CoreMinimal.h"
 #include "Math.generated.h"
 
+static FVector UnrealToNed(const FVector& UnrealVec)
+{
+	return FVector(UnrealVec.X, UnrealVec.Y, -UnrealVec.Z) / 100.0;
+}
+
+static FVector NedToUnreal(const FVector& NedVec)
+{
+	return FVector(NedVec.X, NedVec.Y, -NedVec.Z) * 100.0;
+}
+
 USTRUCT(BlueprintType)
 struct FMatrix3X3
 {
