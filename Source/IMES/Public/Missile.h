@@ -1,10 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GuidanceConfigData.h"
 #include "GameFramework/Actor.h"
 #include "GuidanceLaw.h"
 #include "MissileAutopilot.h"
 #include "MissileConfigData.h"
+#include "MissilePropulsion.h"
 #include "RigidBody6DOF.h"
 #include "Missile.generated.h"
 
@@ -43,6 +45,9 @@ struct FMissileTelemetry
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	double TotalGForce = 0.0;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	double CurrentThrust = 0.0;
+
 	void Update(const FRigidBody6DOF& Kinematics);
 };
 
@@ -59,6 +64,9 @@ struct FMissileControlState
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	bool bMotorBurned = false;
+
+	double TotalImpulse = 0.0;
+	double BurnTime     = 0.0;
 };
 
 USTRUCT(BlueprintType)
@@ -68,6 +76,9 @@ struct FMissileState
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	FRigidBody6DOF Kinematics;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	FMissilePropulsion Propulsion;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	FMissileTelemetry Telemetry;
@@ -89,6 +100,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:
 	virtual void Tick(float DeltaTime) override;
@@ -98,8 +110,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Missile|Config")
 	TObjectPtr<const UMissileConfigData> InitialConfig;
 
-	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Missile|Guidance")
-	TObjectPtr<UGuidanceLaw> GuidanceLaw;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile|Guidance")
+	TObjectPtr<UGuidanceConfigData> GuidanceConfig;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Missile|Guidance")
 	TObjectPtr<AActor> TargetActor;
@@ -124,6 +136,12 @@ private:
 	void StepSimulation(double DeltaTime);
 	void UpdateGuidance(double DeltaTime);
 	void UpdateAutopilot(double DeltaTime);
-	void UpdatePropulsion(double DeltaTime);
 	void CheckProximityFuze(const FVector& PrevPosition);
+
+	// Logging
+	FString TelemetryCsvBuffer;
+	double  LastLogTime = -1.0;
+
+	void RecordTelemetrySample();
+	void SaveTelemetryLog() const;
 };

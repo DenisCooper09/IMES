@@ -13,6 +13,7 @@ public class IMES : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"StructUtils",
 			"Slate",
 			"SlateCore",
 			"SlateIM"

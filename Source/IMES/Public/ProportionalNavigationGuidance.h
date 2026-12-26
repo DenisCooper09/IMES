@@ -2,26 +2,30 @@
 
 #include "CoreMinimal.h"
 #include "GuidanceLaw.h"
+#include "LoftProfile.h"
 #include "ProportionalNavigationGuidance.generated.h"
 
 /**
  * Two objects are on a collision course if the LOS between them does not change direction as distance closes.
  * Proportional navigation zeroes the LOS rate by applying a lateral acceleration to missile proportional to that rate.
  */
-UCLASS()
-class IMES_API UProportionalNavigationGuidance : public UGuidanceLaw
+USTRUCT(BlueprintType, meta = (DisplayName = "Proportional Navigation Guidance"))
+struct IMES_API FProportionalNavigationGuidance : public FGuidanceLaw
 {
 	GENERATED_BODY()
 
-public:
-	virtual FGuidanceCommand ComputeGuidance(
-		const FMissileState& MissileState,
-		const FVector&       TargetPosition,
-		const FVector&       TargetVelocity,
-		double               DeltaTime
-	) const override;
+	/** Navigation ratio N (typically 3.0 to 5.0). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance", meta = (ClampMin = "1.0"))
+	double NavigationConstant = 4.0;
+
+	/** Optional midcourse loft profile (inherited by APN, excluded from Pure Pursuit). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Guidance")
+	FLoftProfile LoftProfile;
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "1.0", ClampMax = "10.0"))
-	double NavigationConstant = 4.0;
+	virtual FGuidanceCommand ComputeGuidanceCommand(
+		const FMissileState&       State,
+		const FEngagementGeometry& Geometry,
+		double                     DeltaTime
+	) const override;
 };

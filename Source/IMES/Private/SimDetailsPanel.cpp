@@ -362,3 +362,4 @@ TSharedRef<SWidget> SimUI::BuildStructPanel(
 
 	return BuildStruct(Ctx, StructType, StructData, 0);
 }
+	

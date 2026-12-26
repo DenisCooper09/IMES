@@ -136,7 +136,7 @@ void UUISubsystem::BuildHUD(UGameViewportClient* Viewport, AMissile* M)
 											T->SetActorTickEnabled(true);
 										}
 									}
-									return FReply::Handled();
+									return FReply::Handled();		
 								})
 							]
 							+ SHorizontalBox::Slot().FillWidth(1.f).Padding(FMargin(3.f, 0.f, 0.f, 0.f))

@@ -91,9 +91,8 @@ struct FMissilePropulsionParams
 		meta = (Units = "N", ClampMin = "0.0", ClampMax = "1000000.0", UIMin = "1000.0", UIMax = "250000.0"))
 	double Thrust = 120000.0;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motor",
-		meta = (Units = "s", ClampMin = "0.1", ClampMax = "120.0", UIMin = "1.0", UIMax = "30.0"))
-	double BurnTime = 11.5;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motor")
+	FRuntimeFloatCurve ThrustCurve;
 };
 
 USTRUCT(BlueprintType)

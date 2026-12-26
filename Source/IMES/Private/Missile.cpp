@@ -61,6 +61,12 @@ void AMissile::BeginPlay()
 	}
 }
 
+void AMissile::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	SaveTelemetryLog();
+	Super::EndPlay(EndPlayReason);
+}
+
 void AMissile::Tick(const float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -116,12 +122,19 @@ void AMissile::ResetAndReinitialize()
 		Inertia
 	);
 
+	State.Propulsion.Initialize(
+		Config.Propulsion
+	);
+
 	State.Control.GuidanceCommand = FGuidanceCommand();
 	State.Control.FinDeflections  = FVector::ZeroVector;
 	State.Kinematics.Mass         = InitialMass;
-	State.Control.bMotorBurned    = Config.Propulsion.PropellantMass <= 0.0 || Config.Propulsion.BurnTime <= 0.0;
 
 	State.Telemetry.Update(State.Kinematics);
+
+	TelemetryCsvBuffer = TEXT(
+		"Time,RangeKm,HorizRangeKm,MissileAltKm,TargetAltKm,Airspeed,Mach,ThrustKN,CmdAccelX,CmdAccelY,CmdAccelZ,FinPitch,FinYaw,LateralG,MissileZ,TargetZ\n");
+	LastLogTime = -1.0;
 }
 
 void AMissile::StepSimulation(const double DeltaTime)
@@ -158,14 +171,35 @@ void AMissile::StepSimulation(const double DeltaTime)
 		return;
 	}
 
-	UpdatePropulsion(DeltaTime);
+	if (GEngine)
+	{
+		const double RangeKm = TargetActor
+			                       ? (UnrealToNed(TargetActor->GetActorLocation()) - State.Kinematics.Position).Size() /
+			                       1000.0
+			                       : 0.0;
+
+		const FString Msg = FString::Printf(
+			TEXT("Flight Time: %.1f s\nThrust: %.1f kN\nAirspeed: %.1f m/s (%.2f Mach)\nAlt: %.2f km\nRange: %.2f km"),
+			State.Telemetry.FlightTime,
+			State.Telemetry.CurrentThrust / 1000.0,
+			State.Telemetry.Airspeed,
+			State.Telemetry.Airspeed / 343.0,
+			State.Telemetry.Altitude / 1000.0,
+			RangeKm);
+
+		GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::Yellow, Msg, true, FVector2D(1.25f, 1.25f));
+	}
+
+	State.Propulsion.Step(Config.Propulsion, State, DeltaTime);
+
+	RecordTelemetrySample();
 
 	CheckProximityFuze(State.Kinematics.PreviousPosition);
 }
 
 void AMissile::UpdateGuidance(const double DeltaTime)
 {
-	if (!GuidanceLaw || !TargetActor)
+	if (!GuidanceConfig || !TargetActor)
 	{
 		State.Control.GuidanceCommand = FGuidanceCommand();
 		return;
@@ -174,7 +208,7 @@ void AMissile::UpdateGuidance(const double DeltaTime)
 	const FVector TargetPosition = UnrealToNed(TargetActor->GetActorLocation());
 	const FVector TargetVelocity = UnrealToNed(TargetActor->GetVelocity());
 
-	State.Control.GuidanceCommand = GuidanceLaw->ComputeGuidance(
+	State.Control.GuidanceCommand = GuidanceConfig->ComputeGuidance(
 		State,
 		TargetPosition,
 		TargetVelocity,
@@ -190,23 +224,6 @@ void AMissile::UpdateAutopilot(const double DeltaTime)
 		State.Control.GuidanceCommand,
 		DeltaTime
 	);
-}
-
-void AMissile::UpdatePropulsion(const double DeltaTime)
-{
-	if (!State.Control.bMotorBurned && State.Kinematics.Mass > Config.Propulsion.DryMass)
-	{
-		const double MassFlowRate = Config.Propulsion.BurnTime > UE_DOUBLE_SMALL_NUMBER
-			                            ? Config.Propulsion.PropellantMass / Config.Propulsion.BurnTime
-			                            : 0.0;
-		State.Kinematics.Mass -= MassFlowRate * DeltaTime;
-
-		if (State.Kinematics.Mass <= Config.Propulsion.DryMass)
-		{
-			State.Kinematics.Mass      = Config.Propulsion.DryMass;
-			State.Control.bMotorBurned = true;
-		}
-	}
 }
 
 void AMissile::CheckProximityFuze(const FVector& PrevPosition)
@@ -240,6 +257,56 @@ void AMissile::CheckProximityFuze(const FVector& PrevPosition)
 		}
 
 		SetActorTickEnabled(false);
+
+		SaveTelemetryLog();
+
 		TargetActor->SetActorTickEnabled(false);
 	}
+}
+
+void AMissile::RecordTelemetrySample()
+{
+	if (State.Telemetry.FlightTime - LastLogTime < 0.25)
+	{
+		return;
+	}
+	LastLogTime = State.Telemetry.FlightTime;
+
+	const FVector TargetNed = TargetActor ? UnrealToNed(TargetActor->GetActorLocation()) : FVector::ZeroVector;
+	const double  RangeKm   = TargetActor ? (TargetNed - State.Kinematics.Position).Size() / 1000.0 : 0.0;
+	const double  HorizKm   = TargetActor
+		                       ? FVector2D(TargetNed.X - State.Kinematics.Position.X,
+		                                   TargetNed.Y - State.Kinematics.Position.Y).Size() / 1000.0
+		                       : 0.0;
+
+	TelemetryCsvBuffer += FString::Printf(
+		TEXT("%.2f,%.2f,%.2f,%.2f,%.2f,%.1f,%.2f,%.1f,%.2f,%.2f,%.2f,%.3f,%.3f,%.1f,%.1f,%.1f\n"),
+		State.Telemetry.FlightTime,
+		RangeKm,
+		HorizKm,
+		State.Telemetry.Altitude / 1000.0,
+		-TargetNed.Z / 1000.0,
+		State.Telemetry.Airspeed,
+		State.Telemetry.Airspeed / 343.0,
+		State.Telemetry.CurrentThrust / 1000.0,
+		State.Control.GuidanceCommand.AccelerationEarth.X,
+		State.Control.GuidanceCommand.AccelerationEarth.Y,
+		State.Control.GuidanceCommand.AccelerationEarth.Z,
+		State.Control.FinDeflections.Y,
+		State.Control.FinDeflections.Z,
+		State.Telemetry.LateralGForce,
+		State.Kinematics.Position.Z,
+		TargetNed.Z
+	);
+}
+
+void AMissile::SaveTelemetryLog() const
+{
+	if (TelemetryCsvBuffer.IsEmpty())
+	{
+		return;
+	}
+
+	const FString FilePath = FPaths::ProjectSavedDir() / TEXT("Logs/MissileTelemetry.csv");
+	FFileHelper::SaveStringToFile(TelemetryCsvBuffer, *FilePath);
 }

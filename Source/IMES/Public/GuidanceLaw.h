@@ -11,23 +11,57 @@ struct FGuidanceCommand
 {
 	GENERATED_BODY()
 
+	UPROPERTY(BlueprintReadOnly)
 	FVector AccelerationEarth = FVector::ZeroVector;
 };
 
+struct FEngagementGeometry
+{
+	FVector TargetPosition = FVector::ZeroVector;
+	FVector TargetVelocity = FVector::ZeroVector;
+
+	FVector RelativePosition = FVector::ZeroVector;
+	FVector RelativeVelocity = FVector::ZeroVector;
+
+	FVector LosUnit = FVector::ZeroVector;
+	FVector LosRate = FVector::ZeroVector;
+
+	double Range           = 0.0;
+	double RangeSquared    = 0.0;
+	double HorizontalRange = 0.0;
+	double ClosingVelocity = 0.0;
+};
+
 /**
- * Base class for missile guidance algorithms.
+ * Base struct for stateless missile guidance algorithms.
  */
-UCLASS(Abstract, Blueprintable, EditInlineNew, DefaultToInstanced)
-class IMES_API UGuidanceLaw : public UObject
+USTRUCT(BlueprintType)
+struct IMES_API FGuidanceLaw
 {
 	GENERATED_BODY()
 
-public:
-	/** Computes the steering command for the current simulation step. */
-	virtual FGuidanceCommand ComputeGuidance(
-		const FMissileState& MissileState,
+	virtual ~FGuidanceLaw() = default;
+
+	/** Computes engagement geometry and delegates steering command generation to the derived guidance law. */
+	FGuidanceCommand ComputeGuidance(
+		const FMissileState& State,
 		const FVector&       TargetPosition,
 		const FVector&       TargetVelocity,
 		double               DeltaTime
-	) const PURE_VIRTUAL(UGuidanceLaw::ComputeGuidance, return FGuidanceCommand();)
+	) const;
+
+protected:
+	virtual FGuidanceCommand ComputeGuidanceCommand(
+		const FMissileState&       State,
+		const FEngagementGeometry& Geometry,
+		double                     DeltaTime
+	) const PURE_VIRTUAL(UGuidanceLaw::ComputeGuidanceCommand, return FGuidanceCommand();)
+
+private:
+	static bool ComputeEngagementGeometry(
+		const FMissileState& State,
+		const FVector&       TargetPosition,
+		const FVector&       TargetVelocity,
+		FEngagementGeometry& Geometry
+	);
 };

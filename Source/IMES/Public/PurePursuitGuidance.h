@@ -7,24 +7,19 @@
 /**
  * Steers the missile directly towards the target without accounting for its velocity (zero lead angle).
  */
-UCLASS()
-class IMES_API UPurePursuitGuidance : public UGuidanceLaw
+USTRUCT(BlueprintType, meta = (DisplayName = "Pure Pursuit Guidance"))
+struct IMES_API FPurePursuitGuidance : public FGuidanceLaw
 {
 	GENERATED_BODY()
 
-public:
-	virtual FGuidanceCommand ComputeGuidance(
-		const FMissileState& MissileState,
-		const FVector&       TargetPosition,
-		const FVector&       TargetVelocity,
-		double               DeltaTime
-	) const override;
-
-protected:
 	/** Proportional steering gain (higher means tighter nose tracking). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.1"))
 	double PursuitGain = 2.0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0.0"))
-	double RateDampingGain = 0.8;
+protected:
+	virtual FGuidanceCommand ComputeGuidanceCommand(
+		const FMissileState&       MissileState,
+		const FEngagementGeometry& Geometry,
+		double                     DeltaTime
+	) const override;
 };
