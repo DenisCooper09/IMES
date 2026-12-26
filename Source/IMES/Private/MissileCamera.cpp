@@ -59,6 +59,9 @@ void AMissileCamera::CalcCamera(const float DeltaTime, FMinimalViewInfo& OutResu
 	UpdateCameraTransform();
 
 	Super::CalcCamera(DeltaTime, OutResult);
+
+	OutResult.Location = GetActorLocation();
+	OutResult.Rotation = GetActorRotation();
 }
 
 void AMissileCamera::UpdateCameraTransform()

@@ -6,6 +6,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "UISubsystem.generated.h"
 
+class SBox;
+class STextBlock;
 class SWidget;
 class UGameViewportClient;
 
@@ -26,6 +28,7 @@ private:
 
 	void BuildHUD(UGameViewportClient* Viewport, AMissile* M);
 	void RemoveHUD();
+	void UpdateTargetMarker(const UWorld* World, const AMissile* M);
 
 	TSharedPtr<SWidget>                 HUDWidget;
 	TWeakObjectPtr<UGameViewportClient> HUDViewport;
@@ -39,4 +42,8 @@ private:
 	TWeakObjectPtr<ATargetAircraft> Target;
 
 	TSet<FName> CollapsedSections;
+
+	TSharedPtr<SWidget>    TargetMarkerOverlay;
+	TSharedPtr<SBox>       TargetMarkerBox;
+	TSharedPtr<STextBlock> TargetRangeTextBlock;
 };
