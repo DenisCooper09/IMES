@@ -1,4 +1,4 @@
-#include "MissileCamera.h"
+#include "Missile/MissileCamera.h"
 #include "Camera/CameraComponent.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -50,7 +50,7 @@ void AMissileCamera::Tick(const float DeltaTime)
 		if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp))
 			OrbitDistance = FMath::Max(200.0, OrbitDistance * (1.0 - ZoomStepRatio));
 		if (PC->WasInputKeyJustReleased(EKeys::MouseScrollDown))
-			OrbitDistance = FMath::Min(5'000'000.0, OrbitDistance * (1.0 + ZoomStepRatio));
+			OrbitDistance = FMath::Min(50'000'00.0, OrbitDistance * (1.0 + ZoomStepRatio));
 	}
 }
 

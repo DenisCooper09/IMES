@@ -1,6 +1,6 @@
-﻿#include "MissilePropulsion.h"
-#include "Missile.h"
-#include "MissileConfigData.h"
+﻿#include "Missile/Sim/MissilePropulsion.h"
+#include "Missile/Missile.h"
+#include "Missile/MissileConfigData.h"
 
 void FMissilePropulsion::Initialize(const FMissilePropulsionParams& Params)
 {

@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "StructUtils/InstancedStruct.h"
-#include "GuidanceLaw.h"
+#include "Guidance/Laws/GuidanceLaw.h"
 #include "GuidanceConfigData.generated.h"
 
 /**

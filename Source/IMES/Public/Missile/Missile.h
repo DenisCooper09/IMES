@@ -1,13 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GuidanceConfigData.h"
+#include "Guidance/GuidanceConfigData.h"
 #include "GameFramework/Actor.h"
-#include "GuidanceLaw.h"
-#include "MissileAutopilot.h"
+#include "Guidance/Laws/GuidanceLaw.h"
+#include "Missile/Sim/MissileAutopilot.h"
 #include "MissileConfigData.h"
-#include "MissilePropulsion.h"
-#include "RigidBody6DOF.h"
+#include "Missile/Sim/MissilePropulsion.h"
+#include "Physics/RigidBody6DOF.h"
 #include "Missile.generated.h"
 
 USTRUCT(BlueprintType)

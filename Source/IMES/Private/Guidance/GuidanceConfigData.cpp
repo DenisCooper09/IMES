@@ -1,4 +1,4 @@
-﻿#include "GuidanceConfigData.h"
+﻿#include "Guidance/GuidanceConfigData.h"
 
 FGuidanceCommand UGuidanceConfigData::ComputeGuidance(
 	const FMissileState& State,

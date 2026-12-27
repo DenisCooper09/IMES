@@ -1,13 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Missile.h"
+#include "Missile/Missile.h"
 #include "TargetAircraft.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UISubsystem.generated.h"
 
-class SBox;
-class STextBlock;
 class SWidget;
 class UGameViewportClient;
 
@@ -20,30 +18,28 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	void SetMissile(AMissile* InMissile) { Missile = InMissile; };
+	void RegisterMissile(AMissile* InMissile);
+	void UnregisterMissile(AMissile* InMissile);
 	void SetTarget(ATargetAircraft* InTarget) { Target = InTarget; }
 
 private:
 	void OnSlatePreTick(float DeltaTime);
 
-	void BuildHUD(UGameViewportClient* Viewport, AMissile* M);
+	void BuildHUD(UGameViewportClient* Viewport, AMissile* PrimaryMissile);
 	void RemoveHUD();
-	void UpdateTargetMarker(const UWorld* World, const AMissile* M);
+	void UpdateTargetMarker();
 
 	TSharedPtr<SWidget>                 HUDWidget;
+	TSharedPtr<SWidget>                 TargetMarkerOverlay;
 	TWeakObjectPtr<UGameViewportClient> HUDViewport;
-	TWeakObjectPtr<AMissile>            BuiltForMissile;
+	TWeakObjectPtr<AMissile>            BuiltForPrimaryMissile;
 
 	bool bShowHUD           = true;
 	bool bShowMissileConfig = false;
 
-	TArray<double>                  TelemetryHistory;
-	TWeakObjectPtr<AMissile>        Missile;
-	TWeakObjectPtr<ATargetAircraft> Target;
+	TArray<double>                   TelemetryHistory;
+	TArray<TWeakObjectPtr<AMissile>> Missiles;
+	TWeakObjectPtr<ATargetAircraft>  Target;
 
 	TSet<FName> CollapsedSections;
-
-	TSharedPtr<SWidget>    TargetMarkerOverlay;
-	TSharedPtr<SBox>       TargetMarkerBox;
-	TSharedPtr<STextBlock> TargetRangeTextBlock;
 };

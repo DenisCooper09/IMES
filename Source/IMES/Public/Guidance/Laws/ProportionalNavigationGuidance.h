@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GuidanceLaw.h"
-#include "LoftProfile.h"
+#include "Guidance/LoftProfile.h"
 #include "ProportionalNavigationGuidance.generated.h"
 
 /**

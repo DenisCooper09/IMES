@@ -1,6 +1,6 @@
-#include "PurePursuitGuidance.h"
+#include "Guidance/Laws/PurePursuitGuidance.h"
 
-#include "Missile.h"
+#include "Missile/Missile.h"
 
 FGuidanceCommand FPurePursuitGuidance::ComputeGuidanceCommand(
 	const FMissileState&       MissileState,

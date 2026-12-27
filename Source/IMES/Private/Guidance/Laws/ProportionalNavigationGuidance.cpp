@@ -1,6 +1,6 @@
-#include "ProportionalNavigationGuidance.h"
+#include "Guidance/Laws/ProportionalNavigationGuidance.h"
 
-#include "Missile.h"
+#include "Missile/Missile.h"
 
 FGuidanceCommand FProportionalNavigationGuidance::ComputeGuidanceCommand(
 	const FMissileState&       State,

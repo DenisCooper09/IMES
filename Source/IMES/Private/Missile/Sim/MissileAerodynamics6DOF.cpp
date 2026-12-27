@@ -1,7 +1,7 @@
-#include "MissileAerodynamics6DOF.h"
-#include "Missile.h"
-#include "MissileConfigData.h"
-#include "StandardAtmosphere.h"
+#include "Missile/Sim/MissileAerodynamics6DOF.h"
+#include "Missile/Missile.h"
+#include "Missile/MissileConfigData.h"
+#include "Environment/StandardAtmosphere.h"
 
 void FMissileAerodynamics6DOF::ComputeForcesAndMoments(
 	const FMissileConfig& Config,

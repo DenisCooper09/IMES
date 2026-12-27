@@ -1,6 +1,6 @@
-#include "GuidanceLaw.h"
+#include "Guidance/Laws/GuidanceLaw.h"
 
-#include "Missile.h"
+#include "Missile/Missile.h"
 
 FGuidanceCommand FGuidanceLaw::ComputeGuidance(
 	const FMissileState& State,

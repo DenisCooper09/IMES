@@ -1,7 +1,7 @@
-#include "MissileAutopilot.h"
-#include "Missile.h"
-#include "MissileConfigData.h"
-#include "StandardAtmosphere.h"
+#include "Missile/Sim/MissileAutopilot.h"
+#include "Missile/Missile.h"
+#include "Missile/MissileConfigData.h"
+#include "Environment/StandardAtmosphere.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 void FMissileAutopilot::Reset()

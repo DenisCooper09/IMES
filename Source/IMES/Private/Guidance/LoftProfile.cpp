@@ -1,6 +1,6 @@
-﻿#include "LoftProfile.h"
-#include "GuidanceLaw.h"
-#include "Missile.h"
+﻿#include "Guidance/LoftProfile.h"
+#include "Guidance/Laws/GuidanceLaw.h"
+#include "Missile/Missile.h"
 
 double FLoftProfile::ComputeLoftAccelerationZ(
 	const FMissileState&       State,

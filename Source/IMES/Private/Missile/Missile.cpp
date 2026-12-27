@@ -1,7 +1,7 @@
-#include "Missile.h"
-#include "GuidanceLaw.h"
-#include "MissileAerodynamics6DOF.h"
-#include "UISubsystem.h"
+#include "Missile/Missile.h"
+#include "Guidance/Laws/GuidanceLaw.h"
+#include "Missile/Sim/MissileAerodynamics6DOF.h"
+#include "UI/UISubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 void FMissileTelemetry::Update(const FRigidBody6DOF& Kinematics)
@@ -56,7 +56,7 @@ void AMissile::BeginPlay()
 	{
 		if (UUISubsystem* UI = World->GetSubsystem<UUISubsystem>())
 		{
-			UI->SetMissile(this);
+			UI->RegisterMissile(this);
 		}
 	}
 }

@@ -1,4 +1,4 @@
-#include "TerrainBakeLibrary.h"
+#include "Environment/TerrainBakeLibrary.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
