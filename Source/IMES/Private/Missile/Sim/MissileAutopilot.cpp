@@ -33,9 +33,9 @@ FVector FMissileAutopilot::ComputeDeflections(
 	const double MaxDeflection = FMath::DegreesToRadians(Config.Airframe.MaxFinDeflectionDeg);
 
 	// Gravity Compensation & Dynamic-Pressure G-Limit
-	FVector      CmdEarth = Command.AccelerationEarth;
-	const double Gravity  = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
-	CmdEarth.Z            -= Gravity; // NED Z is Down; subtract gravity to pitch up
+	FVector      CmdEarth     = Command.AccelerationEarth;
+	const double WorldGravity = -UPhysicsSettings::Get()->DefaultGravityZ / 100.0;
+	CmdEarth.Z                -= WorldGravity; // NED Z is Down; subtract gravity to pitch up
 
 	FVector CmdBody = State.Kinematics.EarthToBody(CmdEarth);
 

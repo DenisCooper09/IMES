@@ -2,17 +2,17 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "MissileCamera.generated.h"
+#include "OrbitCamera.generated.h"
 
 class UCameraComponent;
 
 UCLASS()
-class IMES_API AMissileCamera : public AActor
+class IMES_API AOrbitCamera : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	AMissileCamera();
+	AOrbitCamera();
 
 protected:
 	virtual void BeginPlay() override;
@@ -21,6 +21,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Camera|Tracking")
+	void SetTargetActor(AActor* NewTarget, bool bRememberPrevious = true);
 
 private:
 	void UpdateCameraTransform();
@@ -47,4 +50,7 @@ protected:
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<UCameraComponent> CameraComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> FallbackTarget;
 };

@@ -1,16 +1,17 @@
-#include "Missile/MissileCamera.h"
+#include "OrbitCamera.h"
 #include "Camera/CameraComponent.h"
 #include "Kismet/GameplayStatics.h"
 
-AMissileCamera::AMissileCamera()
+AOrbitCamera::AOrbitCamera()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup    = TG_PostUpdateWork;
 
 	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	SetRootComponent(CameraComponent);
 }
 
-void AMissileCamera::BeginPlay()
+void AOrbitCamera::BeginPlay()
 {
 	Super::BeginPlay();
 
@@ -26,7 +27,7 @@ void AMissileCamera::BeginPlay()
 	}
 }
 
-void AMissileCamera::Tick(const float DeltaTime)
+void AOrbitCamera::Tick(const float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
@@ -54,8 +55,14 @@ void AMissileCamera::Tick(const float DeltaTime)
 	}
 }
 
-void AMissileCamera::CalcCamera(const float DeltaTime, FMinimalViewInfo& OutResult)
+void AOrbitCamera::CalcCamera(const float DeltaTime, FMinimalViewInfo& OutResult)
 {
+	if (!IsValid(TargetActor) && IsValid(FallbackTarget))
+	{
+		TargetActor   = FallbackTarget;
+		OrbitDistance = 1200.0;
+	}
+
 	UpdateCameraTransform();
 
 	Super::CalcCamera(DeltaTime, OutResult);
@@ -64,7 +71,15 @@ void AMissileCamera::CalcCamera(const float DeltaTime, FMinimalViewInfo& OutResu
 	OutResult.Rotation = GetActorRotation();
 }
 
-void AMissileCamera::UpdateCameraTransform()
+void AOrbitCamera::SetTargetActor(AActor* NewTarget, const bool bRememberPrevious)
+{
+	if (bRememberPrevious && TargetActor && TargetActor != NewTarget)
+		FallbackTarget = TargetActor;
+
+	TargetActor = NewTarget;
+}
+
+void AOrbitCamera::UpdateCameraTransform()
 {
 	if (!TargetActor)
 	{

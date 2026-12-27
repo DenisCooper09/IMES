@@ -71,7 +71,7 @@ void AMissile::Tick(const float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	TimeAccumulator += FMath::Min(static_cast<double>(DeltaTime), 0.1);
+	TimeAccumulator += FMath::Min(static_cast<double>(DeltaTime), 0.5);
 
 	while (TimeAccumulator >= FixedTimeStep)
 	{

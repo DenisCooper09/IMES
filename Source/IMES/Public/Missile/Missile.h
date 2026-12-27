@@ -107,6 +107,8 @@ public:
 
 	void ResetAndReinitialize();
 
+	void SetTarget(AActor* Target) { TargetActor = Target; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Missile|Config")
 	TObjectPtr<const UMissileConfigData> InitialConfig;
 
