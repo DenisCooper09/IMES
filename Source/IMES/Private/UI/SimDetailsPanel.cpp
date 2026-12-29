@@ -1,11 +1,14 @@
 ﻿#include "SimDetailsPanel.h"
 
+#include "Curves/CurveFloat.h"
+#include "Curves/RichCurve.h"
 #include "Math/UnitConversion.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
 #include <imgui.h>
+#include <implot.h>
 
 #include <type_traits>
 
@@ -368,6 +371,299 @@ namespace
 	}
 
 	// -----------------------------------------------------------------------
+	// Curves
+	// -----------------------------------------------------------------------
+
+	constexpr float CurveHeight = 160.f;
+
+	struct FCurveRef
+	{
+		FRichCurve* Curve     = nullptr;
+		bool        bIsCurve  = false; // The property is a curve, even if it's an empty reference
+		bool        bIsShared = false; // Lives in a curve asset, which other objects may use too
+	};
+
+	/** Supports FRuntimeFloatCurve, FRichCurve and UCurveFloat references */
+	FCurveRef FindCurve(const FProperty* Prop, void* Container)
+	{
+		FCurveRef Ref;
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+		{
+			if (StructProp->Struct == FRuntimeFloatCurve::StaticStruct())
+			{
+				FRuntimeFloatCurve* Value = StructProp->ContainerPtrToValuePtr<FRuntimeFloatCurve>(Container);
+				Ref.bIsCurve              = true;
+				Ref.bIsShared             = Value->ExternalCurve != nullptr;
+				Ref.Curve                 = Ref.bIsShared ? &Value->ExternalCurve->FloatCurve : &Value->EditorCurveData;
+			}
+			else if (StructProp->Struct == FRichCurve::StaticStruct())
+			{
+				Ref.bIsCurve = true;
+				Ref.Curve    = StructProp->ContainerPtrToValuePtr<FRichCurve>(Container);
+			}
+		}
+		else if (const FObjectProperty* ObjectProp = CastField<FObjectProperty>(Prop))
+		{
+			if (ObjectProp->PropertyClass && ObjectProp->PropertyClass->IsChildOf(UCurveFloat::StaticClass()))
+			{
+				UCurveFloat* Asset = Cast<UCurveFloat>(ObjectProp->GetObjectPropertyValue_InContainer(Container));
+				Ref.bIsCurve       = true;
+				Ref.bIsShared      = true;
+				Ref.Curve          = Asset ? &Asset->FloatCurve : nullptr;
+			}
+		}
+		return Ref;
+	}
+
+	float KeyGap(const float Time) { return FMath::Max(1.e-3f, FMath::Abs(Time) * 1.e-6f); }
+
+	/** Moves a key without letting it pass its neighbours, so key order never changes */
+	bool MoveKey(FRichCurve& Curve, const int32 Index, float Time, float Value, const FPropUI& Info)
+	{
+		FRichCurveKey& Key = Curve.Keys[Index];
+
+		const float Lo = Index > 0 ? Curve.Keys[Index - 1].Time + KeyGap(Time) : TNumericLimits<float>::Lowest();
+		const float Hi = Index + 1 < Curve.Keys.Num()
+			                 ? Curve.Keys[Index + 1].Time - KeyGap(Time)
+			                 : TNumericLimits<float>::Max();
+		Time = Lo <= Hi ? FMath::Clamp(Time, Lo, Hi) : Key.Time;
+
+		if (Info.ClampMin.IsSet()) { Value = FMath::Max(Value, static_cast<float>(*Info.ClampMin)); }
+		if (Info.ClampMax.IsSet()) { Value = FMath::Min(Value, static_cast<float>(*Info.ClampMax)); }
+
+		if (Time == Key.Time && Value == Key.Value) { return false; }
+		Key.Time  = Time;
+		Key.Value = Value;
+		Curve.AutoSetTangents();
+		return true;
+	}
+
+	/** Returns the new key's index, or INDEX_NONE if a key already sits at that time */
+	int32 InsertKey(FRichCurve& Curve, const float Time, const float Value, const FPropUI& Info)
+	{
+		TArray<FRichCurveKey> Keys = Curve.Keys;
+
+		int32 Index = 0;
+		while (Index < Keys.Num() && Keys[Index].Time < Time) { ++Index; }
+
+		const float Gap = KeyGap(Time);
+		if ((Index > 0 && Time - Keys[Index - 1].Time < Gap) || (Index < Keys.Num() && Keys[Index].Time - Time < Gap))
+		{
+			return INDEX_NONE;
+		}
+
+		FRichCurveKey Key(Time, Value);
+		if (Keys.Num() > 0)
+		{
+			// Match the segment it was added to
+			Key.InterpMode = Keys[FMath::Max(Index - 1, 0)].InterpMode;
+		}
+		Keys.Insert(Key, Index);
+		Curve.SetKeys(Keys);
+		MoveKey(Curve, Index, Time, Value, Info); // Applies the value clamp
+		Curve.AutoSetTangents();
+		return Index;
+	}
+
+	void RemoveKey(FRichCurve& Curve, const int32 Index)
+	{
+		TArray<FRichCurveKey> Keys = Curve.Keys;
+		Keys.RemoveAt(Index);
+		Curve.SetKeys(Keys); // Also refreshes the curve's internal key handles
+		Curve.AutoSetTangents();
+	}
+
+	struct FCurveBounds
+	{
+		double MinX = 0.0, MaxX = 1.0, MinY = 0.0, MaxY = 1.0;
+	};
+
+	FCurveBounds GetCurveBounds(const FRichCurve& Curve)
+	{
+		FCurveBounds Bounds;
+		if (Curve.Keys.Num() > 0)
+		{
+			Bounds.MinX = Bounds.MaxX = Curve.Keys[0].Time;
+			Bounds.MinY = Bounds.MaxY = Curve.Keys[0].Value;
+			for (const FRichCurveKey& Key : Curve.Keys)
+			{
+				Bounds.MinX = FMath::Min(Bounds.MinX, static_cast<double>(Key.Time));
+				Bounds.MaxX = FMath::Max(Bounds.MaxX, static_cast<double>(Key.Time));
+				Bounds.MinY = FMath::Min(Bounds.MinY, static_cast<double>(Key.Value));
+				Bounds.MaxY = FMath::Max(Bounds.MaxY, static_cast<double>(Key.Value));
+			}
+		}
+
+		// Margin around the keys. Flat or single-key curves still get a visible range.
+		const auto Pad = [](double& Min, double& Max)
+		{
+			const double Margin = Max > Min ? (Max - Min) * 0.1 : FMath::Max(FMath::Abs(Max) * 0.5, 0.5);
+			Min                 -= Margin;
+			Max                 += Margin;
+		};
+		Pad(Bounds.MinX, Bounds.MaxX);
+		Pad(Bounds.MinY, Bounds.MaxY);
+		return Bounds;
+	}
+
+	/** Exact values for the selected key. Clears Selected if the key is deleted. */
+	bool DrawKeyEditor(FRichCurve& Curve, int32& Selected, const FPropUI& Info, bool& bCommitted)
+	{
+		bool                bChanged = false;
+		const FRichCurveKey Key      = Curve.Keys[Selected];
+
+		float      Time      = Key.Time;
+		float      Value     = Key.Value;
+		const auto DrawField = [&](const char* Label, float& Field)
+		{
+			const float Speed = FMath::Max(FMath::Abs(Field) * 0.005f, 0.001f);
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
+			if (ImGui::DragFloat(Label, &Field, Speed, 0.f, 0.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat))
+			{
+				bChanged |= MoveKey(Curve, Selected, Time, Value, Info);
+			}
+			bCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+		};
+		DrawField("Time", Time);
+		DrawField("Value", Value);
+
+		struct FMode
+		{
+			ERichCurveInterpMode Mode;
+			const char*          Label;
+		};
+		static constexpr FMode Modes[] = {{RCIM_Linear, "Linear"}, {RCIM_Constant, "Constant"}, {RCIM_Cubic, "Cubic"}};
+
+		const char* Preview = "None";
+		for (const FMode& Mode : Modes)
+		{
+			if (Key.InterpMode == Mode.Mode) { Preview = Mode.Label; }
+		}
+
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
+		if (ImGui::BeginCombo("Interp", Preview))
+		{
+			for (const FMode& Mode : Modes)
+			{
+				const bool bSelected = Key.InterpMode == Mode.Mode;
+				if (ImGui::Selectable(Mode.Label, bSelected) && !bSelected)
+				{
+					Curve.Keys[Selected].InterpMode = Mode.Mode;
+					Curve.AutoSetTangents();
+					bCommitted = bChanged = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		if (ImGui::SmallButton("Delete key"))
+		{
+			RemoveKey(Curve, Selected);
+			Selected   = INDEX_NONE;
+			bCommitted = bChanged = true;
+		}
+		return bChanged;
+	}
+
+	bool DrawCurvePlot(FRichCurve& Curve, int32&    Selected, const bool bFit, const FPropUI& Info,
+	                   const bool  bReadOnly, bool& bCommitted)
+	{
+		bool bChanged = false;
+
+		// Double-click adds a key here, and the wheel should keep scrolling the panel
+		ImPlotInputMap&      InputMap      = ImPlot::GetInputMap();
+		const ImPlotInputMap SavedInputMap = InputMap;
+		InputMap.Fit                       = ImGuiMouseButton_Middle;
+		InputMap.ZoomMod                   = ImGuiMod_Shift;
+
+		constexpr ImPlotFlags PlotFlags = ImPlotFlags_NoTitle | ImPlotFlags_NoLegend
+			| ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect;
+
+		if (ImPlot::BeginPlot("##Curve", ImVec2(-1.f, CurveHeight), PlotFlags))
+		{
+			const FCurveBounds Bounds = GetCurveBounds(Curve);
+			ImPlot::SetupAxesLimits(Bounds.MinX, Bounds.MaxX, Bounds.MinY, Bounds.MaxY,
+			                        bFit ? ImPlotCond_Always : ImPlotCond_Once);
+
+			// Sample across the visible range, so constant, cubic and extrapolated parts are all exact
+			constexpr int32   NumSamples = 256;
+			double            Times[NumSamples];
+			double            Values[NumSamples];
+			const ImPlotRange Visible = ImPlot::GetPlotLimits().X;
+			for (int32 Sample = 0; Sample < NumSamples; ++Sample)
+			{
+				Times[Sample]  = Visible.Min + (Visible.Max - Visible.Min) * Sample / (NumSamples - 1);
+				Values[Sample] = Curve.Eval(static_cast<float>(Times[Sample]));
+			}
+			if (Curve.Keys.Num() > 0)
+			{
+				ImPlot::PlotLine("Curve", Times, Values, NumSamples);
+			}
+
+			// Remember the drag across frames, so releasing the key commits once
+			ImGuiStorage* Storage   = ImGui::GetStateStorage();
+			const ImGuiID MovedId   = ImGui::GetID("KeyMoved");
+			bool          bMoved    = Storage->GetBool(MovedId);
+			bool          bAnyHeld  = false;
+			bool          bAnyHover = false;
+			int32         ToRemove  = INDEX_NONE;
+
+			for (int32 Index = 0; Index < Curve.Keys.Num(); ++Index)
+			{
+				double Time     = Curve.Keys[Index].Time;
+				double Value    = Curve.Keys[Index].Value;
+				bool   bClicked = false, bHovered = false, bHeld = false;
+
+				const ImVec4 Color = Index == Selected
+					                     ? ImVec4(1.f, 0.7f, 0.1f, 1.f)
+					                     : ImVec4(0.85f, 0.85f, 0.85f, 1.f);
+				const ImPlotDragToolFlags Flags = ImPlotDragToolFlags_Delayed
+					| (bReadOnly ? ImPlotDragToolFlags_NoInputs : ImPlotDragToolFlags_None);
+
+				if (ImPlot::DragPoint(Index, &Time, &Value, Color, 4.f, Flags, &bClicked, &bHovered, &bHeld)
+					&& MoveKey(Curve, Index, static_cast<float>(Time), static_cast<float>(Value), Info))
+				{
+					bMoved = bChanged = true;
+				}
+
+				if (bHeld) { Selected = Index; }
+				if (bHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { ToRemove = Index; }
+				bAnyHeld  |= bHeld;
+				bAnyHover |= bHovered;
+			}
+
+			if (bMoved && !bAnyHeld)
+			{
+				bCommitted = true;
+				bMoved     = false;
+			}
+			Storage->SetBool(MovedId, bMoved);
+
+			if (ToRemove != INDEX_NONE)
+			{
+				RemoveKey(Curve, ToRemove);
+				Selected   = INDEX_NONE;
+				bCommitted = bChanged = true;
+			}
+			else if (!bReadOnly && !bAnyHover && ImPlot::IsPlotHovered()
+				&& ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			{
+				const ImPlotPoint Mouse = ImPlot::GetPlotMousePos();
+				const int32 NewKey = InsertKey(Curve, static_cast<float>(Mouse.x), static_cast<float>(Mouse.y), Info);
+				if (NewKey != INDEX_NONE)
+				{
+					Selected   = NewKey;
+					bCommitted = bChanged = true;
+				}
+			}
+			ImPlot::EndPlot();
+		}
+
+		InputMap = SavedInputMap;
+		return bChanged;
+	}
+
+	// -----------------------------------------------------------------------
 	// Layout
 	// -----------------------------------------------------------------------
 
@@ -399,6 +695,60 @@ namespace
 		return bOpen;
 	}
 
+	void DrawLabel(const FPropUI& Info)
+	{
+		ImGui::AlignTextToFramePadding();
+		ImGui::PushStyleColor(ImGuiCol_Text, LabelColor);
+		ImGui::TextUnformatted(Info.Label.GetData());
+		ImGui::PopStyleColor();
+		DrawToolTip(Info);
+	}
+
+	/** Label and key editor on the left, plot on the right */
+	bool DrawCurveRow(const FCurveRef& Ref, const FPropUI& Info, const bool bReadOnly, bool& bCommitted)
+	{
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		DrawLabel(Info);
+
+		if (!Ref.Curve)
+		{
+			ImGui::TableSetColumnIndex(1);
+			ImGui::TextDisabled("No curve asset");
+			return false;
+		}
+
+		FRichCurve&   Curve      = *Ref.Curve;
+		ImGuiStorage* Storage    = ImGui::GetStateStorage();
+		const ImGuiID SelectedId = ImGui::GetID("SelectedKey");
+
+		int32 Selected = Storage->GetInt(SelectedId, INDEX_NONE);
+		if (bReadOnly || Selected >= Curve.Keys.Num()) { Selected = INDEX_NONE; }
+
+		bool       bChanged = false;
+		const bool bFit     = ImGui::SmallButton("Fit");
+		if (Selected != INDEX_NONE)
+		{
+			bChanged |= DrawKeyEditor(Curve, Selected, Info, bCommitted);
+		}
+		else if (bReadOnly)
+		{
+			ImGui::TextDisabled(Ref.bIsShared ? "Curve asset (read-only)" : "Read-only");
+		}
+		else
+		{
+			ImGui::PushTextWrapPos(0.f);
+			ImGui::TextDisabled("Double-click: add key\nDrag: move key\nRight-click: delete key");
+			ImGui::PopTextWrapPos();
+		}
+
+		ImGui::TableSetColumnIndex(1);
+		bChanged |= DrawCurvePlot(Curve, Selected, bFit, Info, bReadOnly, bCommitted);
+
+		Storage->SetInt(SelectedId, Selected);
+		return bChanged;
+	}
+
 	bool DrawStruct(const UScriptStruct* StructType, void* Data, const int32 Depth, const bool bReadOnly,
 	                bool&                bCommitted)
 	{
@@ -411,6 +761,15 @@ namespace
 
 			// VisibleAnywhere and friends
 			const bool bPropReadOnly = bReadOnly || Prop->HasAnyPropertyFlags(CPF_EditConst);
+
+			// Before structs: runtime curves are structs too
+			if (const FCurveRef Curve = FindCurve(Prop, Data); Curve.bIsCurve)
+			{
+				ImGui::PushID(Prop);
+				bChanged |= DrawCurveRow(Curve, GetPropInfo(Prop), bPropReadOnly || Curve.bIsShared, bCommitted);
+				ImGui::PopID();
+				continue;
+			}
 
 			if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
 			{
@@ -434,11 +793,7 @@ namespace
 			ImGui::TableNextRow();
 
 			ImGui::TableSetColumnIndex(0);
-			ImGui::AlignTextToFramePadding();
-			ImGui::PushStyleColor(ImGuiCol_Text, LabelColor);
-			ImGui::TextUnformatted(Info.Label.GetData());
-			ImGui::PopStyleColor();
-			DrawToolTip(Info);
+			DrawLabel(Info);
 
 			ImGui::TableSetColumnIndex(1);
 			ImGui::SetNextItemWidth(-FLT_MIN); // Fill the column
