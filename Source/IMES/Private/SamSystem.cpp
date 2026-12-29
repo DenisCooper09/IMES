@@ -40,10 +40,7 @@ bool ASamSystem::Fire(AActor* TargetActor)
 		Missile->SetActorTickEnabled(true);
 
 		if (OrbitCamera)
-		{
 			OrbitCamera->SetTargetActor(Missile);
-			OrbitCamera->AddTickPrerequisiteActor(Missile);
-		}
 
 		++NextTubeIndex;
 

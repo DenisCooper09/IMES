@@ -1,8 +1,10 @@
 #include "TargetAircraft.h"
 
+#include "UI/UISubsystem.h"
+
 ATargetAircraft::ATargetAircraft()
 {
-	PrimaryActorTick.bCanEverTick          = true;
+	PrimaryActorTick.bCanEverTick = true;
 
 	RootScene = CreateDefaultSubobject<USceneComponent>(TEXT("RootScene"));
 	SetRootComponent(RootScene);
@@ -16,6 +18,27 @@ void ATargetAircraft::BeginPlay()
 	ElapsedTime   = 0.0;
 
 	Velocity = GetActorForwardVector() * (Speed * 100.0);
+
+	if (const UWorld* World = GetWorld())
+	{
+		if (UUISubsystem* UI = World->GetSubsystem<UUISubsystem>())
+		{
+			UI->TrackActor(this);
+		}
+	}
+}
+
+void ATargetAircraft::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (const UWorld* World = GetWorld())
+	{
+		if (UUISubsystem* UI = World->GetSubsystem<UUISubsystem>())
+		{
+			UI->UntrackActor(this);
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATargetAircraft::Tick(const float DeltaTime)

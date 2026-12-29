@@ -7,7 +7,7 @@ AOrbitCamera::AOrbitCamera(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickGroup    = TG_PostUpdateWork;
+	PrimaryActorTick.TickGroup    = TG_PostPhysics;
 
 	// ACameraActor locks the aspect ratio by default; a plain camera component doesn't
 	GetCameraComponent()->bConstrainAspectRatio = false;
@@ -18,9 +18,7 @@ void AOrbitCamera::BeginPlay()
 	Super::BeginPlay();
 
 	if (TargetActor)
-	{
 		AddTickPrerequisiteActor(TargetActor);
-	}
 
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
 	{
@@ -52,7 +50,13 @@ void AOrbitCamera::SetTargetActor(AActor* NewTarget, const bool bRememberPreviou
 	if (bRememberPrevious && TargetActor && TargetActor != NewTarget)
 		FallbackTarget = TargetActor;
 
+	if (TargetActor)
+		RemoveTickPrerequisiteActor(TargetActor);
+
 	TargetActor = NewTarget;
+
+	if (TargetActor)
+		AddTickPrerequisiteActor(TargetActor);
 }
 
 void AOrbitCamera::AddOrbitInput(const FVector2D MouseDelta)

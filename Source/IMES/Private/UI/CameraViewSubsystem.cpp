@@ -31,6 +31,22 @@ namespace
 				return --Frames > 0;
 			}));
 	}
+
+	// Used for both rendering and ProjectToView, so the two can't disagree
+	void SetupProjection(FMinimalViewInfo& Info, const FIntRect& ViewRect, FSceneViewProjectionData& Out)
+	{
+		Out.ViewOrigin = Info.Location;
+
+		// Unreal axes (X forward) to view axes (Z forward)
+		Out.ViewRotationMatrix = FInverseRotationMatrix(Info.Rotation) * FMatrix(
+			FPlane(0, 0, 1, 0),
+			FPlane(1, 0, 0, 0),
+			FPlane(0, 1, 0, 0),
+			FPlane(0, 0, 0, 1));
+
+		Out.SetViewRectangle(ViewRect);
+		FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(Info, AspectRatio_MaintainXFOV, ViewRect, Out);
+	}
 }
 
 void UCameraViewSubsystem::OnWorldBeginPlay(UWorld& InWorld)
@@ -156,8 +172,12 @@ UTexture* UCameraViewSubsystem::RequestFrame(const ACameraActor& Camera, FIntPoi
 	if (Index == INDEX_NONE) { return nullptr; }
 
 	FCameraRenderView& View = Views[Index];
-	Size.X                  = FMath::Clamp(Size.X, 8, 8192);
-	Size.Y                  = FMath::Clamp(Size.Y, 8, 8192);
+
+	// Already requested this frame: keep the same snapshot
+	if (View.bRenderThisFrame) { return View.Target; }
+
+	Size.X = FMath::Clamp(Size.X, 8, 8192);
+	Size.Y = FMath::Clamp(Size.Y, 8, 8192);
 
 	if (!View.Target)
 	{
@@ -171,8 +191,36 @@ UTexture* UCameraViewSubsystem::RequestFrame(const ACameraActor& Camera, FIntPoi
 		View.Target->ResizeTarget(Size.X, Size.Y);
 	}
 
+	// The one and only camera sample for this frame
+	View.Info = FMinimalViewInfo();
+	Camera.GetCameraComponent()->GetCameraView(GetWorld()->GetDeltaSeconds(), View.Info);
+	View.Info.bConstrainAspectRatio = false; // FitToCamera already handles this
+
+	FSceneViewProjectionData Projection;
+	SetupProjection(View.Info, FIntRect(0, 0, View.Target->SizeX, View.Target->SizeY), Projection);
+	View.ViewProjection = Projection.ComputeViewProjectionMatrix();
+
 	View.bRenderThisFrame = true;
 	return View.Target;
+}
+
+bool UCameraViewSubsystem::ProjectToView(
+	const ACameraActor& Camera,
+	const FVector&      WorldPosition,
+	FVector2f&          OutUV) const
+{
+	const int32 Index = FindView(Camera);
+	if (Index == INDEX_NONE || !Views[Index].Target) { return false; }
+
+	const FCameraRenderView& View = Views[Index];
+	const FIntRect           ViewRect(0, 0, View.Target->SizeX, View.Target->SizeY);
+
+	FVector2D Pixel;
+	if (!FSceneView::ProjectWorldToScreen(WorldPosition, ViewRect, View.ViewProjection, Pixel))
+		return false;
+
+	OutUV = FVector2f(Pixel.X / ViewRect.Width(), Pixel.Y / ViewRect.Height());
+	return true;
 }
 
 void UCameraViewSubsystem::RenderViews()
@@ -194,7 +242,7 @@ void UCameraViewSubsystem::RenderViews()
 	}
 }
 
-void UCameraViewSubsystem::RenderView(const FCameraRenderView& View) const
+void UCameraViewSubsystem::RenderView(FCameraRenderView& View) const
 {
 	UWorld*                       World    = GetWorld();
 	FTextureRenderTargetResource* Resource = View.Target->GameThread_GetRenderTargetResource();
@@ -204,9 +252,8 @@ void UCameraViewSubsystem::RenderView(const FCameraRenderView& View) const
 	const FIntPoint Size(View.Target->SizeX, View.Target->SizeY);
 	const FIntRect  ViewRect(FIntPoint::ZeroValue, Size);
 
-	FMinimalViewInfo Info;
-	View.Camera->GetCameraComponent()->GetCameraView(World->GetDeltaSeconds(), Info);
-	Info.bConstrainAspectRatio = false; // FitToCamera already handles this
+	// Don't sample the camera again: the UI has already projected against this snapshot
+	FMinimalViewInfo& Info = View.Info;
 
 	FSceneViewFamilyContext Family(
 		FSceneViewFamily::ConstructionValues(Resource, World->Scene, FEngineShowFlags(ESFIM_Game))
@@ -222,21 +269,11 @@ void UCameraViewSubsystem::RenderView(const FCameraRenderView& View) const
 	Options.ViewFamily              = &Family;
 	Options.SceneViewStateInterface = View.ViewState->GetReference();
 	Options.BackgroundColor         = FLinearColor::Black;
-	Options.ViewOrigin              = Info.Location;
 	Options.ViewLocation            = Info.Location;
 	Options.ViewRotation            = Info.Rotation;
 	Options.FOV                     = Info.FOV;
 	Options.DesiredFOV              = Info.FOV;
-	Options.SetViewRectangle(ViewRect);
-
-	// Unreal axes (X forward) to view axes (Z forward)
-	Options.ViewRotationMatrix = FInverseRotationMatrix(Info.Rotation) * FMatrix(
-		FPlane(0, 0, 1, 0),
-		FPlane(1, 0, 0, 0),
-		FPlane(0, 1, 0, 0),
-		FPlane(0, 0, 0, 1));
-
-	FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(Info, AspectRatio_MaintainXFOV, ViewRect, Options);
+	SetupProjection(Info, ViewRect, Options);
 
 	FSceneView* SceneView = new FSceneView(Options); // Freed by Family
 	Family.Views.Add(SceneView);
