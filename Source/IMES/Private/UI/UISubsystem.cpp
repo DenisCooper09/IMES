@@ -13,6 +13,9 @@
 #include <ImGuiContext.h>
 #include <ImGuiModule.h>
 
+#include "SimDetailsPanel.h"
+#include "Missile/MissileConfigData.h"
+
 void UUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -126,20 +129,8 @@ void UUISubsystem::DrawMainPanel(UCameraViewSubsystem& CameraViews)
 			CameraViews.SetResolutionScale(ResolutionScale);
 		}
 
-		ImGui::SliderFloat("Speed", &Speed, 0.f, 10.f);
-		ImGui::Checkbox("Show details", &bShowDetails);
-
-		if (ImGui::Button("Click me"))
-		{
-			++ClickCount;
-		}
-
-		if (bShowDetails)
-		{
-			ImGui::Separator();
-			ImGui::Text("Speed: %.2f", Speed);
-			ImGui::Text("Clicks: %d", ClickCount);
-		}
+		static FMissileConfig TestConfig;
+		SimUI::DrawStructPanel(FMissileConfig::StaticStruct(), &TestConfig);
 	}
 	ImGui::End();
 }
@@ -147,7 +138,7 @@ void UUISubsystem::DrawMainPanel(UCameraViewSubsystem& CameraViews)
 void UUISubsystem::DrawCameraWindow(
 	UCameraViewSubsystem& CameraViews,
 	ACameraActor&         Camera,
-	const uint32          DockSpaceId) const
+	const uint32          DockSpaceId)
 {
 	const FString Title = FString::Printf(TEXT("%s###CameraView_%s"),
 	                                      *Camera.GetActorNameOrLabel(), *Camera.GetName());

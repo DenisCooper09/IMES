@@ -80,3 +80,6 @@ DerivedDataCache/*
 
 # Baked terrain
 /Content/IMES/Terrain/*
+
+# Clamp table
+/Source/IMES/Private/UI/SimClampTable.inl

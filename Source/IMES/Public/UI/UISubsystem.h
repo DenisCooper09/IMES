@@ -44,7 +44,7 @@ private:
 
 	void        DrawMenuBar(UCameraViewSubsystem& CameraViews) const;
 	void        DrawMainPanel(UCameraViewSubsystem& CameraViews);
-	void        DrawCameraWindow(UCameraViewSubsystem& CameraViews, ACameraActor& Camera, uint32 DockSpaceId) const;
+	static void DrawCameraWindow(UCameraViewSubsystem& CameraViews, ACameraActor& Camera, uint32 DockSpaceId);
 	static void HandleOrbitInput(ACameraActor& Camera, FVector2f Size);
 
 	UPROPERTY(Transient)
@@ -55,6 +55,4 @@ private:
 	bool                    bWasTyping  = true;
 
 	bool  bShowDetails = true;
-	float Speed        = 1.f;
-	int32 ClickCount   = 0;
 };

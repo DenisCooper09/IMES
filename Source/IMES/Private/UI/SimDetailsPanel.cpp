@@ -1,17 +1,13 @@
 ﻿#include "SimDetailsPanel.h"
 
-#include "Brushes/SlateColorBrush.h"
-#include "Styling/CoreStyle.h"
-#include "UObject/UnrealType.h"
+#include "Math/UnitConversion.h"
 #include "UObject/EnumProperty.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Input/SSpinBox.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SComboBox.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
+
+#include <imgui.h>
+
+#include <type_traits>
 
 namespace
 {
@@ -19,347 +15,473 @@ namespace
 	constexpr float LabelFill      = 0.42f;
 	constexpr float ValueFill      = 0.58f;
 
-	FLinearColor Hex(const uint8 R, const uint8 G, const uint8 B)
+	constexpr ImU32 RowColor           = IM_COL32(0x26, 0x26, 0x26, 0xFF);
+	constexpr ImU32 RowAltColor        = IM_COL32(0x1E, 0x1E, 0x1E, 0xFF);
+	constexpr ImU32 HeaderColor        = IM_COL32(0x33, 0x33, 0x33, 0xFF);
+	constexpr ImU32 SubHeaderColor     = IM_COL32(0x2B, 0x2B, 0x2B, 0xFF);
+	constexpr ImU32 HeaderHoveredColor = IM_COL32(0x3D, 0x3D, 0x3D, 0xFF);
+	constexpr ImU32 HeaderActiveColor  = IM_COL32(0x47, 0x47, 0x47, 0xFF);
+	constexpr ImU32 LabelColor         = IM_COL32(0xC8, 0xC8, 0xC8, 0xFF);
+
+	// Null-terminated UTF-8, ready to hand to ImGui
+	using FUtf8Text = TArray<char>;
+
+	FUtf8Text ToUtf8(const FString& Text)
 	{
-		return FLinearColor::FromSRGBColor(FColor(R, G, B));
+		const FTCHARToUTF8 Converted(*Text);
+		FUtf8Text          Result;
+		Result.Append(Converted.Get(), Converted.Length());
+		Result.Add('\0');
+		return Result;
 	}
 
-	const FSlateBrush* RowBrush(const bool bOdd)
+	struct FEnumEntry
 	{
-		static const FSlateColorBrush A(Hex(0x26, 0x26, 0x26));
-		static const FSlateColorBrush B(Hex(0x1E, 0x1E, 0x1E));
-		return bOdd ? &B : &A;
-	}
+		FUtf8Text Label;
+		int64     Value = 0;
+	};
 
-	const FSlateBrush* SubHeaderBrush()
+	struct FPropUI
 	{
-		static const FSlateColorBrush Br(Hex(0x2B, 0x2B, 0x2B));
-		return &Br;
-	}
+		FUtf8Text          Label;
+		FUtf8Text          ToolTip; // Empty if there is none
+		TOptional<double>  ClampMin,  ClampMax;
+		TOptional<double>  SliderMin, SliderMax;
+		TArray<FEnumEntry> EnumEntries;
+	};
 
-	FSlateFontInfo RegularFont() { return FCoreStyle::GetDefaultFontStyle("Regular", 9); }
-	FSlateFontInfo BoldFont() { return FCoreStyle::GetDefaultFontStyle("Bold", 9); }
+	// -----------------------------------------------------------------------
+	// Runtime limits, compiled into every build including Shipping
+	// -----------------------------------------------------------------------
 
 	struct FPropInfo
 	{
 		TOptional<double> Min,       Max;
 		TOptional<double> SliderMin, SliderMax;
-		const TCHAR*      Unit = nullptr;
+		const TCHAR*      Unit    = nullptr;
+		const TCHAR*      ToolTip = nullptr;
 	};
 
-	FPropInfo Info(
-		const TOptional<double>& Min,
-		const TOptional<double>& Max,
-		const TOptional<double>& SMin,
-		const TOptional<double>& SMax,
-		const TCHAR*             Unit)
-	{
-		FPropInfo I;
-		I.Min       = Min;
-		I.Max       = Max;
-		I.SliderMin = SMin;
-		I.SliderMax = SMax;
-		I.Unit      = Unit;
-		return I;
-	}
-
+	/** Keys are "Property", or "Struct.Property" when two structs share a property name */
 	void FillLimits(TMap<FName, FPropInfo>& T)
 	{
+		const auto Info = [](
+			const TOptional<double>& Min,
+			const TOptional<double>& Max,
+			const TOptional<double>& SliderMin,
+			const TOptional<double>& SliderMax,
+			const TCHAR*             Unit    = nullptr,
+			const TCHAR*             ToolTip = nullptr)
+		{
+			FPropInfo I;
+			I.Min       = Min;
+			I.Max       = Max;
+			I.SliderMin = SliderMin;
+			I.SliderMax = SliderMax;
+			I.Unit      = Unit;
+			I.ToolTip   = ToolTip;
+			return I;
+		};
+
 #include "SimClampTable.inl"
 	}
 
-	struct FBuildCtx
+	FString QualifiedName(const FProperty* Prop)
 	{
-		TWeakObjectPtr<>       Owner;
-		FSimConfigChanged      OnChanged;
-		int32                  RowIndex = 0;
-		TMap<FName, FPropInfo> Limits;
-	};
-
-	const FPropInfo* FindInfo(const FBuildCtx& Ctx, const FProperty* Prop)
-	{
-		return Ctx.Limits.Find(Prop->GetFName());
+		const UStruct* Owner = Prop->GetOwnerStruct();
+		return Owner ? Owner->GetName() + TEXT(".") + Prop->GetName() : Prop->GetName();
 	}
 
-	FString PrettyName(const FBuildCtx& Ctx, const FProperty* Prop)
+	FPropInfo FindLimits(const FProperty* Prop)
 	{
-		FString Name = FName::NameToDisplayString(Prop->GetName(), Prop->IsA<FBoolProperty>());
-
-		if (const FPropInfo* I = FindInfo(Ctx, Prop); I && I->Unit)
+		static const TMap<FName, FPropInfo> Limits = []
 		{
-			Name += FString::Printf(TEXT(" (%s)"), I->Unit);
+			TMap<FName, FPropInfo> Table;
+			FillLimits(Table);
+			return Table;
+		}();
+
+		if (const FPropInfo* Found = Limits.Find(FName(*QualifiedName(Prop)))) { return *Found; }
+		if (const FPropInfo* Found = Limits.Find(Prop->GetFName())) { return *Found; }
+		return FPropInfo();
+	}
+
+	// -----------------------------------------------------------------------
+	// Property info, built once per property
+	// -----------------------------------------------------------------------
+
+#if WITH_EDITOR
+	TOptional<double> ReadNumber(const FProperty* Prop, const TCHAR* Key)
+	{
+		double Value = 0.0;
+		if (Prop->HasMetaData(Key) && LexTryParseString(Value, *Prop->GetMetaData(Key)))
+		{
+			return Value;
+		}
+		return {};
+	}
+
+	FString ReadUnit(const FProperty* Prop)
+	{
+		// Free text, for units Unreal's own "Units" doesn't know
+		if (Prop->HasMetaData(TEXT("DisplayUnit")))
+		{
+			return Prop->GetMetaData(TEXT("DisplayUnit"));
 		}
 
-		return Name;
-	}
-
-	TSharedRef<SWidget> MakeSpin(
-		const FPropInfo*        I,
-		TFunction<double()>     Get,
-		TFunction<void(double)> Set,
-		TWeakObjectPtr<>        Owner,
-		FSimConfigChanged       OnChanged)
-	{
-		const TOptional<double> Min       = I ? I->Min : TOptional<double>();
-		const TOptional<double> Max       = I ? I->Max : TOptional<double>();
-		const TOptional<double> SliderMin = I ? I->SliderMin : TOptional<double>();
-		const TOptional<double> SliderMax = I ? I->SliderMax : TOptional<double>();
-
-		auto Dirty = MakeShared<bool>(false);
-
-		return SNew(SSpinBox<double>)
-			.Value_Lambda([Owner, Get] { return Owner.IsValid() ? Get() : 0.0; })
-			.MinValue(Min)
-			.MaxValue(Max)
-			.MinSliderValue(SliderMin)
-			.MaxSliderValue(SliderMax)
-			.MinFractionalDigits(1)
-			.MaxFractionalDigits(4)
-			.Font(RegularFont())
-			.OnValueChanged_Lambda([Owner, Set, Dirty](const double V)
+		for (const TCHAR* Key : {TEXT("Units"), TEXT("ForceUnits")})
+		{
+			if (Prop->HasMetaData(Key))
 			{
-				if (Owner.IsValid())
-				{
-					Set(V);
-					*Dirty = true;
-				}
-			})
-			.OnValueCommitted_Lambda([Owner, Get, Set, Dirty, OnChanged](const double V, ETextCommit::Type)
-			{
-				if (!Owner.IsValid()) { return; }
-				if (!FMath::IsNearlyEqual(Get(), V, 1e-6)) { *Dirty = true; }
-				Set(V);
-				if (*Dirty)
-				{
-					*Dirty = false;
-					OnChanged.ExecuteIfBound();
-				}
-			});
+				return Prop->GetMetaData(Key);
+			}
+		}
+		return FString();
+	}
+#endif
+
+	// "Meters" -> "m". Units Unreal doesn't know are shown as written.
+	FString DisplayUnit(const FString& Name)
+	{
+		const TOptional<EUnit> Unit = FUnitConversion::UnitFromString(*Name);
+		return Unit.IsSet() ? FString(FUnitConversion::GetUnitDisplayString(Unit.GetValue())) : Name;
 	}
 
-	TSharedPtr<SWidget> MakeBool(
-		const FBoolProperty* P,
-		void*                Data,
-		TWeakObjectPtr<>     Owner,
-		FSimConfigChanged    OnChanged)
+	const UEnum* GetPropertyEnum(const FProperty* Prop)
 	{
-		return SNew(SBox).HAlign(HAlign_Left)
-			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([Owner, P, Data]
-				{
-					return Owner.IsValid() && P->GetPropertyValue_InContainer(Data)
-						       ? ECheckBoxState::Checked
-						       : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([Owner, P, Data, OnChanged](const ECheckBoxState S)
-				{
-					if (!Owner.IsValid()) { return; }
-					P->SetPropertyValue_InContainer(Data, S == ECheckBoxState::Checked);
-					OnChanged.ExecuteIfBound();
-				})
-			];
-	}
-
-	TSharedPtr<SWidget> MakeEnum(
-		const FEnumProperty* P,
-		void*                Data,
-		TWeakObjectPtr<>     Owner,
-		FSimConfigChanged    OnChanged)
-	{
-		const UEnum*            Enum = P->GetEnum();
-		const FNumericProperty* U    = P->GetUnderlyingProperty();
-		if (!Enum || !U) { return nullptr; }
-
-		void* Val = P->ContainerPtrToValuePtr<void>(Data);
-
-		auto Names  = MakeShared<TArray<TSharedPtr<FString>>>();
-		auto Values = MakeShared<TArray<int64>>();
-
-		const int32 Count = Enum->ContainsExistingMax() ? Enum->NumEnums() - 1 : Enum->NumEnums();
-		for (int32 i = 0; i < Count; ++i)
-		{
-			FString S = Enum->GetNameStringByIndex(i);
-			if (int32 Colon; S.FindLastChar(TEXT(':'), Colon)) { S.RightChopInline(Colon + 1); }
-			Names->Add(MakeShared<FString>(FName::NameToDisplayString(S, false)));
-			Values->Add(Enum->GetValueByIndex(i));
-		}
-		if (Names->Num() == 0) { return nullptr; }
-
-		auto CurIndex = [U, Val, Values]() -> int32
-		{
-			const int32 I = Values->IndexOfByKey(U->GetSignedIntPropertyValue(Val));
-			return I == INDEX_NONE ? 0 : I;
-		};
-
-		return SNew(SComboBox<TSharedPtr<FString>>)
-			.OptionsSource(&Names.Get())
-			.InitiallySelectedItem((*Names)[CurIndex()])
-			.OnGenerateWidget_Lambda([](const TSharedPtr<FString>& S) -> TSharedRef<SWidget>
-			{
-				return SNew(STextBlock).Text(FText::FromString(*S)).Font(RegularFont());
-			})
-			.OnSelectionChanged_Lambda(
-				[Owner, U, Val, Names, Values, OnChanged](
-				const TSharedPtr<FString>& S,
-				const ESelectInfo::Type    SelectInfo)
-				{
-					if (!Owner.IsValid() || !S.IsValid() || SelectInfo == ESelectInfo::Direct) { return; }
-					if (const int32 Idx = Names->IndexOfByKey(S); Idx != INDEX_NONE)
-					{
-						U->SetIntPropertyValue(Val, (*Values)[Idx]);
-						OnChanged.ExecuteIfBound();
-					}
-				})
-			[
-				SNew(STextBlock)
-				.Font(RegularFont())
-				.Text_Lambda([Names, CurIndex] { return FText::FromString(*(*Names)[CurIndex()]); })
-			];
-	}
-
-	TSharedPtr<SWidget> MakeValueWidget(const FBuildCtx& Ctx, FProperty* Prop, void* Data)
-	{
-		if (const FDoubleProperty* Dp = CastField<FDoubleProperty>(Prop))
-		{
-			double* V = Dp->ContainerPtrToValuePtr<double>(Data);
-
-			return MakeSpin(
-				FindInfo(Ctx, Prop),
-				[V] { return *V; },
-				[V](const double X) { *V = X; },
-				Ctx.Owner,
-				Ctx.OnChanged
-			);
-		}
-		if (const FFloatProperty* Fp = CastField<FFloatProperty>(Prop))
-		{
-			float* V = Fp->ContainerPtrToValuePtr<float>(Data);
-
-			return MakeSpin(
-				FindInfo(Ctx, Prop),
-				[V] { return static_cast<double>(*V); },
-				[V](const double X) { *V = static_cast<float>(X); },
-				Ctx.Owner,
-				Ctx.OnChanged
-			);
-		}
-		if (const FBoolProperty* Bp = CastField<FBoolProperty>(Prop))
-		{
-			return MakeBool(Bp, Data, Ctx.Owner, Ctx.OnChanged);
-		}
-		if (const FEnumProperty* Ep = CastField<FEnumProperty>(Prop))
-		{
-			return MakeEnum(Ep, Data, Ctx.Owner, Ctx.OnChanged);
-		}
+		if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(Prop)) { return EnumProp->GetEnum(); }
+		if (const FByteProperty* ByteProp = CastField<FByteProperty>(Prop)) { return ByteProp->GetIntPropertyEnum(); }
 		return nullptr;
 	}
 
-	TSharedRef<SWidget> MakeRow(
-		FBuildCtx&                 Ctx,
-		const FString&             Label,
-		const TSharedRef<SWidget>& Value,
-		const int32                Depth)
+	TUniquePtr<FPropUI> BuildPropInfo(const FProperty* Prop)
 	{
-		return SNew(SBorder)
-			.BorderImage(RowBrush((Ctx.RowIndex++ & 1) != 0))
-			.Padding(0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(LabelFill)
-				.VAlign(VAlign_Center)
-				.Padding(FMargin(8.f + Depth * IndentPerLevel, 4.f, 4.f, 4.f))
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(Label))
-					.Font(RegularFont())
-					.ColorAndOpacity(FSlateColor(Hex(0xC8, 0xC8, 0xC8)))
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(ValueFill)
-				.VAlign(VAlign_Center)
-				.Padding(FMargin(0.f, 3.f, 8.f, 3.f))
-				[
-					Value
-				]
-			];
+		TUniquePtr<FPropUI> Info = MakeUnique<FPropUI>();
+
+		// The table wins in every build, so the editor behaves exactly like Shipping
+		const FPropInfo   Limits  = FindLimits(Prop);
+		TOptional<double> UIMin   = Limits.SliderMin;
+		TOptional<double> UIMax   = Limits.SliderMax;
+		FString           Unit    = Limits.Unit ? FString(Limits.Unit) : FString();
+		FString           ToolTip = Limits.ToolTip ? FString(Limits.ToolTip) : FString();
+		Info->ClampMin            = Limits.Min;
+		Info->ClampMax            = Limits.Max;
+
+#if WITH_EDITOR
+		// Metadata only fills gaps. It doesn't exist in packaged builds, so report each gap.
+		bool       bEditorOnly = false;
+		const auto FillNumber  = [&](TOptional<double>& Value, const TCHAR* Key)
+		{
+			if (Value.IsSet()) { return; }
+			Value       = ReadNumber(Prop, Key);
+			bEditorOnly |= Value.IsSet();
+		};
+		FillNumber(Info->ClampMin, TEXT("ClampMin"));
+		FillNumber(Info->ClampMax, TEXT("ClampMax"));
+		FillNumber(UIMin, TEXT("UIMin"));
+		FillNumber(UIMax, TEXT("UIMax"));
+
+		if (Unit.IsEmpty())
+		{
+			Unit        = ReadUnit(Prop);
+			bEditorOnly |= !Unit.IsEmpty();
+		}
+
+		// Without the HasMetaData check, GetToolTipText falls back to the property's name
+		if (ToolTip.IsEmpty() && Prop->HasMetaData(TEXT("ToolTip")))
+		{
+			ToolTip     = Prop->GetToolTipText().ToString();
+			bEditorOnly |= !ToolTip.IsEmpty();
+		}
+
+		if (bEditorOnly)
+		{
+			UE_LOG(LogTemp, Warning,
+			       TEXT("%s is missing from SimClampTable.inl, so packaged builds lose its limits, unit or tooltip. ")
+			       TEXT("Pass its header to gen_clamp_table.py."),
+			       *QualifiedName(Prop));
+		}
+#endif
+
+		Info->SliderMin = UIMin.IsSet() ? UIMin : Info->ClampMin;
+		Info->SliderMax = UIMax.IsSet() ? UIMax : Info->ClampMax;
+
+		FString Label = FName::NameToDisplayString(Prop->GetName(), Prop->IsA<FBoolProperty>());
+		if (!Unit.IsEmpty()) { Label += FString::Printf(TEXT(" (%s)"), *DisplayUnit(Unit)); }
+		if (!ToolTip.IsEmpty()) { Info->ToolTip = ToUtf8(ToolTip); }
+		Info->Label = ToUtf8(Label);
+
+		if (const UEnum* Enum = GetPropertyEnum(Prop))
+		{
+			for (int32 Index = 0; Index < Enum->NumEnums(); ++Index)
+			{
+				const FString Name = Enum->GetNameStringByIndex(Index);
+				if (Name == TEXT("MAX") || Name.EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive)) { continue; }
+
+				FEnumEntry& Entry = Info->EnumEntries.AddDefaulted_GetRef();
+				Entry.Label       = ToUtf8(FName::NameToDisplayString(Name, false));
+				Entry.Value       = Enum->GetValueByIndex(Index);
+			}
+		}
+		return Info;
 	}
 
-	TSharedRef<SWidget> BuildStruct(FBuildCtx& Ctx, const UScriptStruct* StructType, void* Data, const int32 Depth)
+	const FPropUI& GetPropInfo(const FProperty* Prop)
 	{
-		TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+		// Heap-allocated values: references stay valid when nested structs grow the map
+		static TMap<const FProperty*, TUniquePtr<FPropUI>> Cache;
+
+#if WITH_EDITOR
+		// Live Coding can replace properties, leaving stale pointers behind
+		static const FDelegateHandle ReloadHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddLambda(
+			[](EReloadCompleteReason) { Cache.Empty(); });
+#endif
+
+		TUniquePtr<FPropUI>& Info = Cache.FindOrAdd(Prop);
+		if (!Info) { Info = BuildPropInfo(Prop); }
+		return *Info;
+	}
+
+	// -----------------------------------------------------------------------
+	// Value widgets. Each returns true if the value changed.
+	// bCommitted is set once an edit is finished.
+	// -----------------------------------------------------------------------
+
+	template <typename T>
+	bool DrawNumber(const ImGuiDataType Type, T& Value, const FPropUI& Info, bool& bCommitted)
+	{
+		const char* Format = std::is_integral_v<T> ? "%d" : "%.4f";
+
+		// Without this, dragging would round stored values to the displayed precision
+		constexpr ImGuiSliderFlags Flags = ImGuiSliderFlags_NoRoundToFormat;
+
+		// ImGui sliders only support half of the type's range
+		const double Limit   = static_cast<double>(TNumericLimits<T>::Max()) * 0.5;
+		const bool   bSlider = Info.SliderMin.IsSet() && Info.SliderMax.IsSet()
+			&& *Info.SliderMin < *Info.SliderMax
+			&& *Info.SliderMin >= -Limit && *Info.SliderMax <= Limit;
+
+		const T ClampMin = Info.ClampMin.IsSet() ? static_cast<T>(*Info.ClampMin) : TNumericLimits<T>::Lowest();
+		const T ClampMax = Info.ClampMax.IsSet() ? static_cast<T>(*Info.ClampMax) : TNumericLimits<T>::Max();
+
+		T    NewValue = Value;
+		bool bEdited;
+		if (bSlider)
+		{
+			const T Min = static_cast<T>(*Info.SliderMin);
+			const T Max = static_cast<T>(*Info.SliderMax);
+			bEdited     = ImGui::SliderScalar("##Value", Type, &NewValue, &Min, &Max, Format, Flags);
+		}
+		else
+		{
+			// Scale the speed with the value, so both 0.5 and 50000 are comfortable to drag
+			const float Speed = std::is_integral_v<T>
+				                    ? 0.2f
+				                    : FMath::Clamp(static_cast<float>(FMath::Abs(static_cast<double>(Value)) * 0.005),
+				                                   0.001f, 1.e6f);
+			bEdited = ImGui::DragScalar("##Value", Type, &NewValue, Speed,
+			                            Info.ClampMin.IsSet() ? &ClampMin : nullptr,
+			                            Info.ClampMax.IsSet() ? &ClampMax : nullptr,
+			                            Format, Flags);
+		}
+		bCommitted |= ImGui::IsItemDeactivatedAfterEdit();
+
+		if (!bEdited) { return false; }
+
+		// Typed values (Ctrl+Click) can leave the slider range, but never the clamp range
+		NewValue = FMath::Clamp(NewValue, ClampMin, ClampMax);
+		if (NewValue == Value) { return false; }
+
+		Value = NewValue;
+		return true;
+	}
+
+	bool DrawBool(const FBoolProperty* Prop, void* Container, bool& bCommitted)
+	{
+		bool bValue = Prop->GetPropertyValue_InContainer(Container);
+		if (!ImGui::Checkbox("##Value", &bValue)) { return false; }
+
+		Prop->SetPropertyValue_InContainer(Container, bValue);
+		bCommitted = true;
+		return true;
+	}
+
+	bool DrawEnum(const FNumericProperty* Prop, void* ValuePtr, const FPropUI& Info, bool& bCommitted)
+	{
+		const int64       Current  = Prop->GetSignedIntPropertyValue(ValuePtr);
+		const FEnumEntry* Selected = Info.EnumEntries.FindByPredicate(
+			[Current](const FEnumEntry& Entry) { return Entry.Value == Current; });
+
+		bool bChanged = false;
+		if (ImGui::BeginCombo("##Value", Selected ? Selected->Label.GetData() : "(invalid)"))
+		{
+			for (const FEnumEntry& Entry : Info.EnumEntries)
+			{
+				const bool bSelected = &Entry == Selected;
+				if (ImGui::Selectable(Entry.Label.GetData(), bSelected) && !bSelected)
+				{
+					Prop->SetIntPropertyValue(ValuePtr, Entry.Value);
+					bCommitted = bChanged = true;
+				}
+				if (bSelected) { ImGui::SetItemDefaultFocus(); }
+			}
+			ImGui::EndCombo();
+		}
+		return bChanged;
+	}
+
+	bool IsSupported(const FProperty* Prop)
+	{
+		return Prop->IsA<FDoubleProperty>() || Prop->IsA<FFloatProperty>() || Prop->IsA<FIntProperty>()
+			|| Prop->IsA<FBoolProperty>() || GetPropertyEnum(Prop) != nullptr;
+	}
+
+	bool DrawValue(const FProperty* Prop, void* Container, const FPropUI& Info, bool& bCommitted)
+	{
+		void* ValuePtr = Prop->ContainerPtrToValuePtr<void>(Container);
+
+		if (Prop->IsA<FDoubleProperty>())
+		{
+			return DrawNumber(ImGuiDataType_Double, *static_cast<double*>(ValuePtr), Info, bCommitted);
+		}
+		if (Prop->IsA<FFloatProperty>())
+		{
+			return DrawNumber(ImGuiDataType_Float, *static_cast<float*>(ValuePtr), Info, bCommitted);
+		}
+		if (Prop->IsA<FIntProperty>())
+		{
+			return DrawNumber(ImGuiDataType_S32, *static_cast<int32*>(ValuePtr), Info, bCommitted);
+		}
+		if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(Prop))
+		{
+			return DrawBool(BoolProp, Container, bCommitted);
+		}
+		if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(Prop))
+		{
+			return DrawEnum(EnumProp->GetUnderlyingProperty(), ValuePtr, Info, bCommitted);
+		}
+		if (const FByteProperty* ByteProp = CastField<FByteProperty>(Prop))
+		{
+			return DrawEnum(ByteProp, ValuePtr, Info, bCommitted);
+		}
+		return false;
+	}
+
+	// -----------------------------------------------------------------------
+	// Layout
+	// -----------------------------------------------------------------------
+
+	void DrawToolTip(const FPropUI& Info)
+	{
+		if (Info.ToolTip.Num() > 0)
+		{
+			ImGui::SetItemTooltip("%s", Info.ToolTip.GetData());
+		}
+	}
+
+	bool DrawSectionHeader(const FPropUI& Info, const int32 Depth)
+	{
+		constexpr ImGuiTreeNodeFlags Flags = ImGuiTreeNodeFlags_DefaultOpen
+			| ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_LabelSpanAllColumns;
+
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+
+		ImGui::PushStyleColor(ImGuiCol_Header, Depth == 0 ? HeaderColor : SubHeaderColor);
+		const bool bOpen = Depth == 0
+			                   ? ImGui::CollapsingHeader(Info.Label.GetData(), Flags)
+			                   : ImGui::TreeNodeEx(Info.Label.GetData(),
+			                                       Flags | ImGuiTreeNodeFlags_Framed |
+			                                       ImGuiTreeNodeFlags_NoTreePushOnOpen);
+		ImGui::PopStyleColor();
+
+		DrawToolTip(Info);
+		return bOpen;
+	}
+
+	bool DrawStruct(const UScriptStruct* StructType, void* Data, const int32 Depth, const bool bReadOnly,
+	                bool&                bCommitted)
+	{
+		bool bChanged = false;
 
 		for (TFieldIterator<FProperty> It(StructType); It; ++It)
 		{
-			FProperty* Prop = *It;
+			const FProperty* Prop = *It;
 			if (!Prop->HasAnyPropertyFlags(CPF_Edit)) { continue; }
 
-			if (const FStructProperty* SP = CastField<FStructProperty>(Prop))
-			{
-				void* Inner = SP->ContainerPtrToValuePtr<void>(Data);
+			// VisibleAnywhere and friends
+			const bool bPropReadOnly = bReadOnly || Prop->HasAnyPropertyFlags(CPF_EditConst);
 
-				Box->AddSlot().AutoHeight()
-				   .Padding(FMargin(Depth * IndentPerLevel, Depth == 0 ? 4.f : 2.f, 0.f, 0.f))
-				[
-					SNew(SExpandableArea)
-					.AreaTitle(FText::FromString(PrettyName(Ctx, Prop)))
-					.AreaTitleFont(Depth == 0 ? BoldFont() : RegularFont())
-					.InitiallyCollapsed(false)
-					.AllowAnimatedTransition(false)
-					.BorderImage(Depth == 0 ? SimUI::HeaderBrush() : SubHeaderBrush())
-					.BodyBorderImage(RowBrush(true))
-					.HeaderPadding(FMargin(6.f, 4.f))
-					.Padding(0.f)
-					.BodyContent()
-					[
-						BuildStruct(Ctx, SP->Struct, Inner, Depth + 1)
-					]
-				];
+			if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+			{
+				ImGui::PushID(Prop);
+				if (DrawSectionHeader(GetPropInfo(Prop), Depth))
+				{
+					ImGui::Indent(IndentPerLevel);
+					bChanged |= DrawStruct(StructProp->Struct, StructProp->ContainerPtrToValuePtr<void>(Data),
+					                       Depth + 1, bPropReadOnly, bCommitted);
+					ImGui::Unindent(IndentPerLevel);
+				}
+				ImGui::PopID();
 				continue;
 			}
 
-			if (TSharedPtr<SWidget> Value = MakeValueWidget(Ctx, Prop, Data))
-			{
-				Box->AddSlot().AutoHeight()
-				[
-					MakeRow(Ctx, PrettyName(Ctx, Prop), Value.ToSharedRef(), Depth)
-				];
-			}
+			if (!IsSupported(Prop)) { continue; }
+
+			const FPropUI& Info = GetPropInfo(Prop);
+
+			ImGui::PushID(Prop);
+			ImGui::TableNextRow();
+
+			ImGui::TableSetColumnIndex(0);
+			ImGui::AlignTextToFramePadding();
+			ImGui::PushStyleColor(ImGuiCol_Text, LabelColor);
+			ImGui::TextUnformatted(Info.Label.GetData());
+			ImGui::PopStyleColor();
+			DrawToolTip(Info);
+
+			ImGui::TableSetColumnIndex(1);
+			ImGui::SetNextItemWidth(-FLT_MIN); // Fill the column
+			ImGui::BeginDisabled(bPropReadOnly);
+			bChanged |= DrawValue(Prop, Data, Info, bCommitted);
+			ImGui::EndDisabled();
+
+			ImGui::PopID();
 		}
-		return Box;
+		return bChanged;
 	}
 }
 
-const FSlateBrush* SimUI::PanelBrush()
+bool SimUI::DrawStructPanel(const UScriptStruct* StructType, void* StructData, const FSimConfigChanged& OnChanged)
 {
-	static const FSlateColorBrush Br(Hex(0x1A, 0x1A, 0x1A));
-	return &Br;
-}
+	if (!StructType || !StructData) { return false; }
 
-const FSlateBrush* SimUI::HeaderBrush()
-{
-	static const FSlateColorBrush Br(Hex(0x33, 0x33, 0x33));
-	return &Br;
-}
+	bool bChanged   = false;
+	bool bCommitted = false;
 
-TSharedRef<SWidget> SimUI::BuildStructPanel(
-	UObject*                 Owner,
-	const UScriptStruct*     StructType,
-	void*                    StructData,
-	const FSimConfigChanged& OnChanged)
-{
-	if (!StructType || !StructData)
+	ImGui::PushStyleColor(ImGuiCol_TableRowBg, RowColor);
+	ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, RowAltColor);
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, HeaderHoveredColor);
+	ImGui::PushStyleColor(ImGuiCol_HeaderActive, HeaderActiveColor);
+	ImGui::PushID(StructData); // Two panels can show the same struct type
+
+	constexpr ImGuiTableFlags TableFlags =
+		ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
+
+	if (ImGui::BeginTable("Properties", 2, TableFlags))
 	{
-		return SNullWidget::NullWidget;
+		ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, LabelFill);
+		ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, ValueFill);
+
+		bChanged = DrawStruct(StructType, StructData, 0, false, bCommitted);
+		ImGui::EndTable();
 	}
 
-	FBuildCtx Ctx;
-	Ctx.Owner     = Owner;
-	Ctx.OnChanged = OnChanged;
-	FillLimits(Ctx.Limits);
+	ImGui::PopID();
+	ImGui::PopStyleColor(4);
 
-	return BuildStruct(Ctx, StructType, StructData, 0);
+	// Fire after drawing, so the callback is free to modify the struct
+	if (bCommitted) { OnChanged.ExecuteIfBound(); }
+
+	return bChanged;
 }
-	
