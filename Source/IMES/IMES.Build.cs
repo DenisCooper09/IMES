@@ -21,7 +21,9 @@ public class IMES : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange([
 			"PhysicsCore",
-			"ImGui"
+			"ImGui",
+			"RenderCore",
+			"RHI"
 		]);
 
 		// Only needed by the terrain baker, which runs in the editor

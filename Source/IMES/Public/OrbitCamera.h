@@ -1,18 +1,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "Camera/CameraActor.h"
 #include "OrbitCamera.generated.h"
 
-class UCameraComponent;
-
 UCLASS()
-class IMES_API AOrbitCamera : public AActor
+class IMES_API AOrbitCamera : public ACameraActor
 {
 	GENERATED_BODY()
 
 public:
-	AOrbitCamera();
+	AOrbitCamera(const FObjectInitializer& ObjectInitializer);
 
 protected:
 	virtual void BeginPlay() override;
@@ -48,9 +46,6 @@ protected:
 	double ZoomStepRatio = 0.15;
 
 private:
-	UPROPERTY(VisibleAnywhere, Category = "Camera")
-	TObjectPtr<UCameraComponent> CameraComponent;
-
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> FallbackTarget;
 };

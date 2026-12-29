@@ -36,9 +36,14 @@ bool ASamSystem::Fire(AActor* TargetActor)
 	if (AMissile* Missile = GetWorld()->SpawnActor<AMissile>(MissileClass, SocketTransform, Params))
 	{
 		Missile->SetTarget(TargetActor);
+		Missile->ResetAndReinitialize();
+		Missile->SetActorTickEnabled(true);
 
 		if (OrbitCamera)
+		{
 			OrbitCamera->SetTargetActor(Missile);
+			OrbitCamera->AddTickPrerequisiteActor(Missile);
+		}
 
 		++NextTubeIndex;
 

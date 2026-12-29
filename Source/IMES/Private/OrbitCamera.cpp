@@ -1,14 +1,16 @@
 #include "OrbitCamera.h"
 #include "Camera/CameraComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 
-AOrbitCamera::AOrbitCamera()
+AOrbitCamera::AOrbitCamera(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup    = TG_PostUpdateWork;
 
-	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
-	SetRootComponent(CameraComponent);
+	// ACameraActor locks the aspect ratio by default; a plain camera component doesn't
+	GetCameraComponent()->bConstrainAspectRatio = false;
 }
 
 void AOrbitCamera::BeginPlay()
@@ -31,12 +33,8 @@ void AOrbitCamera::Tick(const float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (!TargetActor)
-	{
-		return;
-	}
-
-	if (const APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	if (TargetActor && PC)
 	{
 		if (PC->IsInputKeyDown(EKeys::LeftMouseButton))
 		{
@@ -53,16 +51,12 @@ void AOrbitCamera::Tick(const float DeltaTime)
 		if (PC->WasInputKeyJustReleased(EKeys::MouseScrollDown))
 			OrbitDistance = FMath::Min(50'000'00.0, OrbitDistance * (1.0 + ZoomStepRatio));
 	}
+
+	UpdateCameraTransform();
 }
 
 void AOrbitCamera::CalcCamera(const float DeltaTime, FMinimalViewInfo& OutResult)
 {
-	if (!IsValid(TargetActor) && IsValid(FallbackTarget))
-	{
-		TargetActor   = FallbackTarget;
-		OrbitDistance = 1200.0;
-	}
-
 	UpdateCameraTransform();
 
 	Super::CalcCamera(DeltaTime, OutResult);
@@ -81,7 +75,13 @@ void AOrbitCamera::SetTargetActor(AActor* NewTarget, const bool bRememberPreviou
 
 void AOrbitCamera::UpdateCameraTransform()
 {
-	if (!TargetActor)
+	if (!IsValid(TargetActor) && IsValid(FallbackTarget))
+	{
+		TargetActor   = FallbackTarget;
+		OrbitDistance = 1200.0;
+	}
+
+	if (!IsValid(TargetActor))
 	{
 		return;
 	}

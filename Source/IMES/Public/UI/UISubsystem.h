@@ -4,6 +4,12 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "UISubsystem.generated.h"
 
+class ACameraActor;
+class UCameraViewSubsystem;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMyUIEventSignature);
+
+/** Draws the application's ImGui interface. UI code only. */
 UCLASS()
 class IMES_API UUISubsystem : public UTickableWorldSubsystem
 {
@@ -15,11 +21,22 @@ public:
 
 	virtual TStatId GetStatId() const override
 	{
-		RETURN_QUICK_DECLARE_CYCLE_STAT(USimpleUISubsystem, STATGROUP_Tickables);
+		RETURN_QUICK_DECLARE_CYCLE_STAT(UUISubsystem, STATGROUP_Tickables);
+	}
+
+protected:
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override
+	{
+		return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 	}
 
 private:
-	void DrawMainPanel();
+	void        DrawMenuBar(UCameraViewSubsystem& CameraViews);
+	void        DrawMainPanel(UCameraViewSubsystem& CameraViews);
+	static void DrawCameraWindow(UCameraViewSubsystem& CameraViews, const ACameraActor& Camera, uint32 DockSpaceId);
+
+	UPROPERTY(BlueprintAssignable, Category = "UI Events")
+	FOnMyUIEventSignature OnMyUIEvent;
 
 	bool  bShowDetails = true;
 	float Speed        = 1.f;
