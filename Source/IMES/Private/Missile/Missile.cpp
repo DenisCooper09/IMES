@@ -56,7 +56,7 @@ void AMissile::BeginPlay()
 	{
 		if (UUISubsystem* UI = World->GetSubsystem<UUISubsystem>())
 		{
-			UI->RegisterMissile(this);
+			//UI->RegisterMissile(this);
 		}
 	}
 }

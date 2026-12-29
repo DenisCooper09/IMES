@@ -1,45 +1,27 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Missile/Missile.h"
-#include "TargetAircraft.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UISubsystem.generated.h"
 
-class SWidget;
-class UGameViewportClient;
-
 UCLASS()
-class IMES_API UUISubsystem : public UWorldSubsystem
+class IMES_API UUISubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickableWhenPaused() const override { return true; }
 
-	void RegisterMissile(AMissile* InMissile);
-	void UnregisterMissile(AMissile* InMissile);
-	void SetTarget(ATargetAircraft* InTarget) { Target = InTarget; }
+	virtual TStatId GetStatId() const override
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(USimpleUISubsystem, STATGROUP_Tickables);
+	}
 
 private:
-	void OnSlatePreTick(float DeltaTime);
+	void DrawMainPanel();
 
-	void BuildHUD(UGameViewportClient* Viewport, AMissile* PrimaryMissile);
-	void RemoveHUD();
-	void UpdateTargetMarker();
-
-	TSharedPtr<SWidget>                 HUDWidget;
-	TSharedPtr<SWidget>                 TargetMarkerOverlay;
-	TWeakObjectPtr<UGameViewportClient> HUDViewport;
-	TWeakObjectPtr<AMissile>            BuiltForPrimaryMissile;
-
-	bool bShowHUD           = true;
-	bool bShowMissileConfig = false;
-
-	TArray<double>                   TelemetryHistory;
-	TArray<TWeakObjectPtr<AMissile>> Missiles;
-	TWeakObjectPtr<ATargetAircraft>  Target;
-
-	TSet<FName> CollapsedSections;
+	bool  bShowDetails = true;
+	float Speed        = 1.f;
+	int32 ClickCount   = 0;
 };

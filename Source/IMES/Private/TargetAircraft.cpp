@@ -24,7 +24,7 @@ void ATargetAircraft::BeginPlay()
 	{
 		if (UUISubsystem* UI = World->GetSubsystem<UUISubsystem>())
 		{
-			UI->SetTarget(this);
+			//UI->SetTarget(this);
 		}
 	}
 }
