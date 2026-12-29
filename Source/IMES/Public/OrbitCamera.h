@@ -10,7 +10,7 @@ class IMES_API AOrbitCamera : public ACameraActor
 	GENERATED_BODY()
 
 public:
-	AOrbitCamera(const FObjectInitializer& ObjectInitializer);
+	explicit AOrbitCamera(const FObjectInitializer& ObjectInitializer);
 
 protected:
 	virtual void BeginPlay() override;
@@ -22,6 +22,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Camera|Tracking")
 	void SetTargetActor(AActor* NewTarget, bool bRememberPrevious = true);
+
+	/** Mouse movement in pixels, Y pointing down the screen */
+	void AddOrbitInput(FVector2D MouseDelta);
+
+	/** Wheel steps: positive zooms in, negative zooms out */
+	void AddZoomInput(double WheelSteps);
 
 private:
 	void UpdateCameraTransform();

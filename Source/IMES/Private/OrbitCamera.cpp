@@ -33,25 +33,7 @@ void AOrbitCamera::Tick(const float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	const APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
-	if (TargetActor && PC)
-	{
-		if (PC->IsInputKeyDown(EKeys::LeftMouseButton))
-		{
-			float MouseDeltaX = 0.0;
-			float MouseDeltaY = 0.0;
-			PC->GetInputMouseDelta(MouseDeltaX, MouseDeltaY);
-
-			OrbitYaw   += MouseDeltaX * MouseSensitivity;
-			OrbitPitch = FMath::Clamp(OrbitPitch + MouseDeltaY * MouseSensitivity, -85, 85);
-		}
-
-		if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp))
-			OrbitDistance = FMath::Max(200.0, OrbitDistance * (1.0 - ZoomStepRatio));
-		if (PC->WasInputKeyJustReleased(EKeys::MouseScrollDown))
-			OrbitDistance = FMath::Min(50'000'00.0, OrbitDistance * (1.0 + ZoomStepRatio));
-	}
-
+	// CalcCamera only runs for the player's view target, so follow the target here too
 	UpdateCameraTransform();
 }
 
@@ -71,6 +53,24 @@ void AOrbitCamera::SetTargetActor(AActor* NewTarget, const bool bRememberPreviou
 		FallbackTarget = TargetActor;
 
 	TargetActor = NewTarget;
+}
+
+void AOrbitCamera::AddOrbitInput(const FVector2D MouseDelta)
+{
+	// Unreal's default mouse axis scale, so MouseSensitivity feels the same as before
+	constexpr double PixelScale = 0.07;
+
+	OrbitYaw   += MouseDelta.X * PixelScale * MouseSensitivity;
+	OrbitPitch = FMath::Clamp(OrbitPitch - MouseDelta.Y * PixelScale * MouseSensitivity, -85.0, 85.0);
+
+	UpdateCameraTransform(); // Apply this frame instead of next
+}
+
+void AOrbitCamera::AddZoomInput(const double WheelSteps)
+{
+	OrbitDistance = FMath::Clamp(OrbitDistance * (1.0 - WheelSteps * ZoomStepRatio), 200.0, 5'000'000.0);
+
+	UpdateCameraTransform();
 }
 
 void AOrbitCamera::UpdateCameraTransform()

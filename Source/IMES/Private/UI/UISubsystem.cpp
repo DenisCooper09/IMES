@@ -1,10 +1,11 @@
 #include "UI/UISubsystem.h"
 
 #include "Camera/CameraActor.h"
-#include "UI/CameraViewSubsystem.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "OrbitCamera.h"
+#include "UI/CameraViewSubsystem.h"
 
 #include <imgui.h>
 
@@ -13,10 +14,10 @@ void UUISubsystem::Tick(const float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	UCameraViewSubsystem* CameraViews = GetWorld()->GetSubsystem<UCameraViewSubsystem>();
-	if (!CameraViews) { return; }
+	if (!CameraViews) return;
 
 	const ImGui::FScopedContext ScopedContext;
-	if (!ScopedContext) { return; }
+	if (!ScopedContext) return;
 
 	// Draw docking guides only on the window being docked into
 	ImGui::GetIO().ConfigDockingTransparentPayload = true;
@@ -27,13 +28,13 @@ void UUISubsystem::Tick(const float DeltaTime)
 
 	DrawMainPanel(*CameraViews);
 
-	for (const ACameraActor* Camera : CameraViews->GetOpenCameras())
+	for (ACameraActor* Camera : CameraViews->GetOpenCameras())
 	{
 		DrawCameraWindow(*CameraViews, *Camera, DockSpaceId);
 	}
 }
 
-void UUISubsystem::DrawMenuBar(UCameraViewSubsystem& CameraViews)
+void UUISubsystem::DrawMenuBar(UCameraViewSubsystem& CameraViews) const
 {
 	if (!ImGui::BeginMainMenuBar()) { return; }
 
@@ -93,10 +94,7 @@ void UUISubsystem::DrawMainPanel(UCameraViewSubsystem& CameraViews)
 	ImGui::End();
 }
 
-void UUISubsystem::DrawCameraWindow(
-	UCameraViewSubsystem& CameraViews,
-	const ACameraActor&   Camera,
-	const uint32          DockSpaceId)
+void UUISubsystem::DrawCameraWindow(UCameraViewSubsystem& CameraViews, ACameraActor& Camera, const uint32 DockSpaceId)
 {
 	// Visible label + stable ID, so ImGui remembers the docking position
 	const FString Title = FString::Printf(TEXT("%s###CameraView_%s"),
@@ -127,14 +125,42 @@ void UUISubsystem::DrawCameraWindow(
 			if (UTexture* Texture = CameraViews.RequestFrame(Camera, PixelSize, bAllowResize))
 			{
 				const ImVec2 Cursor = ImGui::GetCursorPos();
-				ImGui::SetCursorPos(ImVec2(
+				const ImVec2 ImagePos(
 					Cursor.x + (Available.x - Size.X) * 0.5f,
-					Cursor.y + (Available.y - Size.Y) * 0.5f));
+					Cursor.y + (Available.y - Size.Y) * 0.5f);
+
+				ImGui::SetCursorPos(ImagePos);
 				ImGui::Image(Texture, ImVec2(Size.X, Size.Y));
+
+				ImGui::SetCursorPos(ImagePos);
+				HandleOrbitInput(Camera, Size);
 			}
 		}
 	}
 	ImGui::End();
 
 	if (!bOpen) { CameraViews.Close(Camera); }
+}
+
+void UUISubsystem::HandleOrbitInput(ACameraActor& Camera, const FVector2f Size)
+{
+	AOrbitCamera* OrbitCamera = Cast<AOrbitCamera>(&Camera);
+	if (!OrbitCamera)
+		return;
+
+	// Covers the image, so dragging orbits instead of moving the window
+	ImGui::InvisibleButton("OrbitInput", ImVec2(Size.X, Size.Y));
+
+	const ImGuiIO& IO = ImGui::GetIO();
+
+	// Stays active until the button is released, even outside the window
+	if (ImGui::IsItemActive() && (IO.MouseDelta.x != 0.f || IO.MouseDelta.y != 0.f))
+	{
+		OrbitCamera->AddOrbitInput(FVector2D(IO.MouseDelta.x, IO.MouseDelta.y));
+	}
+
+	if (ImGui::IsItemHovered() && IO.MouseWheel != 0.f)
+	{
+		OrbitCamera->AddZoomInput(IO.MouseWheel);
+	}
 }
