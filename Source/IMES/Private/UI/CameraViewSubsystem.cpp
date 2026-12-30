@@ -166,7 +166,7 @@ FVector2f UCameraViewSubsystem::FitToCamera(const ACameraActor& Camera, const FV
 	return FVector2f(Width, Width / Component->AspectRatio);
 }
 
-UTexture* UCameraViewSubsystem::RequestFrame(const ACameraActor& Camera, FIntPoint Size, const bool bAllowResize)
+UTexture* UCameraViewSubsystem::RequestFrame(const ACameraActor& Camera, FIntPoint Size)
 {
 	const int32 Index = FindView(Camera);
 	if (Index == INDEX_NONE) { return nullptr; }
@@ -186,7 +186,7 @@ UTexture* UCameraViewSubsystem::RequestFrame(const ACameraActor& Camera, FIntPoi
 		View.Target->ClearColor = FLinearColor::Black;
 		View.Target->InitCustomFormat(Size.X, Size.Y, PF_FloatRGB, /*bInForceLinearGamma*/ true);
 	}
-	else if (bAllowResize && (View.Target->SizeX != Size.X || View.Target->SizeY != Size.Y))
+	else if (View.Target->SizeX != Size.X || View.Target->SizeY != Size.Y)
 	{
 		View.Target->ResizeTarget(Size.X, Size.Y);
 	}

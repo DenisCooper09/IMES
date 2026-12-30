@@ -97,6 +97,7 @@ public:
 
 	const FMissileConfig& GetConfig() const { return Config; }
 	FMissileConfig&       GetMutableConfig() { return Config; }
+	const FMissileState&  GetState() const { return State; }
 
 protected:
 	virtual void BeginPlay() override;

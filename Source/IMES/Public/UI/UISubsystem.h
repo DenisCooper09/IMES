@@ -42,17 +42,20 @@ private:
 	void FinishFrame(float DeltaTime);
 	void RouteKeyboard();
 
-	void        DrawMenuBar(UCameraViewSubsystem& CameraViews) const;
-	void        DrawMainPanel(UCameraViewSubsystem& CameraViews);
+	void        DrawMenuBar(UCameraViewSubsystem& CameraViews);
+	static void DrawMainPanel(UCameraViewSubsystem& CameraViews);
+	void        DrawTelemetryPanel();
 	static void DrawCameraWindow(UCameraViewSubsystem& CameraViews, ACameraActor& Camera, uint32 DockSpaceId);
 	static void HandleOrbitInput(ACameraActor& Camera, FVector2f Size);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> TrackedActors;
 
-	TWeakPtr<FImGuiContext> ImGuiContextPtr;
-	bool                    bFrameReady = false;
-	bool                    bWasTyping  = true;
+	TWeakPtr<FImGuiContext>        ImGuiContextPtr;
+	TWeakObjectPtr<class AMissile> SelectedTelemetryMissile;
+	bool                           bFrameReady    = false;
+	bool                           bWasTyping     = true;
+	bool                           bShowTelemetry = true;
 
-	bool  bShowDetails = true;
+	bool bShowDetails = true;
 };

@@ -55,7 +55,7 @@ public:
 	 * Move the camera before calling this; later changes show up next frame.
 	 * Call every frame the view is visible; views that aren't requested cost nothing.
 	 */
-	UTexture* RequestFrame(const ACameraActor& Camera, FIntPoint Size, bool bAllowResize);
+	UTexture* RequestFrame(const ACameraActor& Camera, FIntPoint Size);
 
 	/** Largest size within Available that respects the camera's aspect ratio constraint */
 	static FVector2f FitToCamera(const ACameraActor& Camera, FVector2f Available);

@@ -170,26 +170,7 @@ void AMissile::StepSimulation(const double DeltaTime)
 		SetActorTickEnabled(false);
 		return;
 	}
-
-	if (GEngine)
-	{
-		const double RangeKm = TargetActor
-			                       ? (UnrealToNed(TargetActor->GetActorLocation()) - State.Kinematics.Position).Size() /
-			                       1000.0
-			                       : 0.0;
-
-		const FString Msg = FString::Printf(
-			TEXT("Flight Time: %.1f s\nThrust: %.1f kN\nAirspeed: %.1f m/s (%.2f Mach)\nAlt: %.2f km\nRange: %.2f km"),
-			State.Telemetry.FlightTime,
-			State.Telemetry.CurrentThrust / 1000.0,
-			State.Telemetry.Airspeed,
-			State.Telemetry.Airspeed / 343.0,
-			State.Telemetry.Altitude / 1000.0,
-			RangeKm);
-
-		GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::Yellow, Msg, true, FVector2D(1.25f, 1.25f));
-	}
-
+	
 	State.Propulsion.Step(Config.Propulsion, State, DeltaTime);
 
 	RecordTelemetrySample();
